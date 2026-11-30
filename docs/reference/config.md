@@ -365,6 +365,8 @@ This table configures a multi-site t-doc deployment.
 - `access_control_max_age`: The value to use for the
   [`Access-Control-Max-Age`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Max-Age)
   header. If the key isn't defined, the header isn't sent.
+- `aio_threads`: The maximum number of worker threads to use for running
+  blocking code from asynchronous IO code.
 - `domain`: The apex domain of the deployment. The API server allows
   cross-origin requests from this domain and all direct subdomains.
 - `scheme` (default: `"https"`): The scheme over which the deployment is served.
@@ -379,8 +381,6 @@ This table configures the websocket server of the API.
 - `permissions` (default: `0o600`): The permissions to set on the Unix socket.
 - `port` (default: `0`): The TCP port to listen on. When zero, choose a random
   port.
-- `threads`: The maximum number of worker threads to use for running blocking
-  code from asynchronous websocket handlers.
 
 ### `[import-files]`
 
