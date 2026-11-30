@@ -9,7 +9,6 @@ import datetime
 import functools
 import heapq
 from http import client
-import inspect
 import itertools
 import json
 import os
