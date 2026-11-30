@@ -618,6 +618,8 @@ This table configures options related to testing site repositories.
 - `path`: The path to the database file.
 - `pool_size` (default: `16`): The size of the read connection pool.
 - `pragma`: A table of pragmas to set on database connections.
+- `read_cache` (default: `"private"`): The type of cache to use for read
+  connections; one of `"private"` or `"shared"`.
 - `timeout` (default: `5`): The timeout in seconds for waiting for a locked
   database.
 - `write_isolation_level` (default: `"immediate"`): The transaction behavior;

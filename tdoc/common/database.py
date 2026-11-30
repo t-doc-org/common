@@ -177,6 +177,7 @@ class Database:
         self.path = config.path('path')
         if self.path is None and not mem_name:
             raise Exception("No database path defined")
+        self.read_cache = config.get('read_cache', 'private')
         self.timeout = config.get('timeout', 5)
         self.pragma = config.get('pragma', {}).copy()
         # The defaults are based on <https://kerkour.com/sqlite-for-servers>.
@@ -242,10 +243,11 @@ class Database:
                            (page_count - freelist_count) * self.page_size)
         db_size.add_metric((self.type, "free"), freelist_count * self.page_size)
 
-    def connect(self, *, mode, path=False, isolation_level=None):
+    def connect(self, *, mode, path=False, isolation_level=None, cache=None):
         if path is False: path = self.path
         if isolation_level is None: isolation_level = self.write_isolation_level
-        uri = f'{path.as_uri()}?mode={mode}' if path is not None \
+        if cache is None: cache = 'private' if 'rw' in mode else self.read_cache
+        uri = f'{path.as_uri()}?mode={mode}&cache={cache}' if path is not None \
               else f'file:{self.mem_name}?mode=memory&cache=shared'
         factory = self.WriteConnection if 'rw' in mode else self.Connection
         # Some pragmas cannot be used or are ineffective within a transaction,
