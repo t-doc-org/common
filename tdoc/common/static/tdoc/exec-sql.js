@@ -85,7 +85,7 @@ class SqlRunner extends exec.Runner {
         let db;
         try {
             this.replaceOutputs();
-            db = await Database.open(`file:db-${run_id}?vfs=memdb`);
+            db = await Database.open('file:db?mode=memory');
             await db.exec(`\
 pragma journal_mode = memory;
 pragma foreign_keys = on;
