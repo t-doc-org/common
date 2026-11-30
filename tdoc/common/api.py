@@ -155,10 +155,9 @@ class Api:
         if token := ctx.token:
             user = None
             try:
-                def authenticate():
+                async with util.in_thread():
                     with context.tags.add('auth'), self.store.read_db as db:
-                        return db.tokens.authenticate(token)
-                user = await asyncio.to_thread(authenticate)
+                        user = db.tokens.authenticate(token)
             except Exception:
                 _log.exception("Authentication failure", event='auth:error')
             if user is None: raise http.Error(http.UNAUTHORIZED)
@@ -250,27 +249,25 @@ class Api:
         origin = ctx.required_origin
         instance = f'u:{ctx.user:016x}'
         if editor := req.get('init'):
-            def query():
+            async with util.in_thread():
                 with self.store.read_db as db:
-                    return db.editors.text(origin, editor, instance)
-            version, text = await asyncio.to_thread(query)
+                    version, text = db.editors.text(origin, editor, instance)
             return {'version': version, 'text': text, 'instance': instance}
         elif editor := req.get('pull'):
             version = ctx.arg(req, 'version')
-            def query():
+            async with util.in_thread():
                 with self.store.read_db as db:
-                    return db.editors.history(origin, editor, instance, version)
-            updates = await asyncio.to_thread(query)
+                    updates = db.editors.history(origin, editor, instance,
+                                                 version)
             return {'updates': updates}
         elif editor := req.get('push'):
             version, client, updates, text = ctx.args(
                 req, 'version', 'client', 'updates', 'text')
-            def update():
+            async with util.in_thread():
                 with self.store.write_db as db:
-                    return db.editors.add_updates(
+                    success = db.editors.add_updates(
                         origin, editor, instance, version, client,
                         updates, text, ctx.user)
-            success = await asyncio.to_thread(update)
             return {'success': success}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
@@ -311,7 +308,7 @@ class Api:
     @ws.endpoint('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):
         origin = ctx.required_origin
-        def update():
+        async with util.in_thread():
             with self.store.write_db as db:
                 if polls := req.get('open'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
@@ -339,7 +336,6 @@ class Api:
                     if (voter := voter_id(ctx)) is None:
                         raise ws.Error(ws.INVALID_ARGUMENT)
                     db.polls.vote(origin, id, voter, answer, vote)
-        await asyncio.to_thread(update)
         return {}
 
     # TODO(1.3): Remove
@@ -363,20 +359,18 @@ class Api:
     @ws.endpoint('repo', require_authn=True, tags='ep:repo')
     async def ws_repo(self, ctx, req):
         if req.get('info'):
-            def query():
+            async with util.in_thread():
                 with self.store.read_db as db:
-                    return db.repo.auth(ctx.user)
-            enabled, prefix = await asyncio.to_thread(query)
+                    enabled, prefix = db.repo.auth(ctx.user)
             return {'user': f'0x{ctx.user:016x}', 'enabled': enabled,
                     'prefix': prefix}
         if req.get('reset'):
-            def update():
+            async with util.in_thread():
                 with self.store.write_db as db:
                     if not db.repo.auth(ctx.user)[0]:
                         raise ws.Error(ws.PERMISSION_DENIED)
                     rounds = self.config.get('repo.bcrypt_rounds', 10)
-                    return db.repo.new_password(ctx.user, rounds=rounds)
-            password = await asyncio.to_thread(update)
+                    password = db.repo.new_password(ctx.user, rounds=rounds)
             return {'user': f'0x{ctx.user:016x}', 'password': password}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
@@ -397,11 +391,10 @@ class Api:
         origin = ctx.required_origin
         page = ctx.arg(req, 'page')
         show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
-        def update():
+        async with util.in_thread():
             with self.store.write_db as db:
                 ctx.check(self.has_perm(ctx, db, 'solutions:write'))
                 db.solutions.set_show(origin, page, show)
-        await asyncio.to_thread(update)
         return {}
 
     # TODO(1.3): Remove
@@ -415,10 +408,9 @@ class Api:
     @ws.endpoint('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
         origin = ctx.required_origin
-        def query():
+        async with util.in_thread():
             with self.store.read_db as db:
                 return db.users.info(origin, ctx.user)
-        return await asyncio.to_thread(query)
 
     # TODO(1.4): Remove
     @wsgi.json_endpoint('config')
@@ -826,15 +818,15 @@ class DbObservable(DynObservable):
         _log.debug("Begin: %(name)s", event='obs:begin', name=self.name)
         try:
             store = self.events.api.store
-            def query():
-                with store.read_db as db: return self.query(db)
             cv = asyncio.Condition()
             with context.tags.add(f'obs:{self.name}'):
                 async with store.waker(self.wake_keys(), self._limit) as waker:
                     while True:
                         queried = False
                         try:
-                            data, until = await asyncio.to_thread(query)
+                            async with util.in_thread():
+                                with store.read_db as db:
+                                    data, until = self.query(db)
                             queried = True
                         except Exception:
                             _log.exception("Query exception", event='obs:error')
@@ -1004,7 +996,7 @@ class OidcAuthApi:
                             for i, icfg in self.issuers.items()]}
         if ctx.user is not None:
             resp['logins'] = logins = []
-            def query():
+            async with util.in_thread():
                 with self.api.store.read_db as db:
                     for id_token, updated in db.oidc.logins(ctx.user):
                         if (icfg := self.token_issuer(id_token)) is None:
@@ -1018,7 +1010,6 @@ class OidcAuthApi:
                             'sub': id_token['sub'],
                         })
                 logins.sort(key=lambda i: (i['name'], i['issuer']))
-            await asyncio.to_thread(query)
         return resp
 
     # TODO(1.3): Remove
@@ -1045,7 +1036,7 @@ class OidcAuthApi:
     async def ws_update(self, ctx, req):
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
-            def update():
+            async with util.in_thread():
                 with self.api.store.write_db as db:
                     id_token = db.oidc.remove_login(ctx.user, iss, sub)
                     count = sum(1 for it, _ in db.oidc.logins(ctx.user)
@@ -1053,8 +1044,6 @@ class OidcAuthApi:
                     if count < 1:
                         raise ws.Error(ws.FAILED_PRECONDITION,
                                        "At least one login is required")
-                    return id_token
-            id_token = await asyncio.to_thread(update)
             if id_token is not None:
                 _log.info("User 0x%(user)016x removed login %(name)s",
                           user=ctx.user, name=self.token_name(id_token),
@@ -1155,13 +1144,12 @@ class OidcAuthApi:
             # Handle "log in as" in local mode.
             if href_origin != http.origin(redirect_uri):
                 raise ws.Error(ws.INVALID_ARGUMENT)
-            def get_uid():
+            async with util.in_thread():
                 with self.api.store.read_db as db:
                     try:
-                        return db.users.uid(issuer[6:])
+                        uid = db.users.uid(issuer[6:])
                     except Exception as e:
                         raise ws.Error(ws.INVALID_ARGUMENT, str(e))
-            uid = await asyncio.to_thread(get_uid)
             state.update(login_as=str(uid))
             url = redirect_uri
         else:
@@ -1181,10 +1169,9 @@ class OidcAuthApi:
                          code_challenge_method='S256', nonce=nonce,
                          prompt='select_account', redirect_uri=redirect_uri,
                          response_type='code', scope='openid profile email')
-        def update():
+        async with util.in_thread():
             with self.api.store.write_db as db:
                 db.oidc.create_state(state_id, state)
-        await asyncio.to_thread(update)
         return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
     @wsgi.endpoint('redirect', methods=http.GET, authn=False, csrf=False,
