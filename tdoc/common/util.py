@@ -4,10 +4,12 @@
 import asyncio
 from concurrent import futures
 import contextlib
+import contextvars
 import datetime
 import functools
 import heapq
 from http import client
+import inspect
 import itertools
 import json
 import os
@@ -23,6 +25,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import types
 from urllib import request
 
 import certifi
@@ -497,6 +500,52 @@ running_loop = asyncio._get_running_loop
 def current_task():
     if running_loop() is not None and (t := asyncio.current_task()) is not None:
         return t
+
+
+class in_thread:
+    __slots__ = ('_aexit',)
+
+    @types.coroutine
+    def __aenter__(self):
+        # In aio thread.
+        self._aexit = False
+        ev = threading.Event()
+        def run(coro):  # In executor thread
+            try:
+                ev.wait()
+                # The coroutine is suspended on "yield fut" below. Resume it.
+                coro.send(None)
+            finally:
+                coro = None  # Avoid cycles
+            # The coroutine is now suspended in __aexit__().
+            if not self._aexit:
+                raise RuntimeError("await in worker thread")
+        loop = asyncio.get_running_loop()
+        ctx = contextvars.copy_context()
+        if (coro := inspect.currentframe().f_back.f_generator) is None:
+            raise RuntimeError("Failed to get current coroutine")
+        try:
+            fut = loop.run_in_executor(
+                None, functools.partial(ctx.run, run, coro))
+        finally:
+            coro = None  # Avoid cycles
+        next(fut.__await__())  # Start run() in the executor thread
+        loop.call_soon(ev.set)  # Set the event after coro suspends below
+        # Suspend the coroutine. It will be resumed twice:
+        #  - By coro.send(None) in run(). This resumes the yield statement below
+        #    in the executor thread, runs the code within the "async with"
+        #    block, then suspends again on __aexit__().
+        #  - By fut completing when run() terminates. This resumes __aexit__()
+        #    in the aio thread.
+        yield fut
+        # In executor thread.
+
+    @types.coroutine
+    def __aexit__(self, typ, value, tb):
+        # In executor thread.
+        self._aexit = True
+        yield
+        # In aio thread.
 
 
 class CancelTaskGroup(Exception): pass
