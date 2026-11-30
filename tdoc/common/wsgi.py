@@ -16,8 +16,6 @@ import prometheus_client as pc
 
 from . import context, http, logs, util
 
-# TODO(1.2): Remove handling of X-Csrf header
-
 _log = logs.logger(__name__)
 
 http_request_duration = pc.Histogram(
@@ -102,7 +100,6 @@ class Context(http.Context):
     file_wrapper = property(lambda self: self.env.get('wsgi.file_wrapper',
                                                       wsgiutil.FileWrapper))
     sec_fetch_site = property(lambda self: self.env.get('HTTP_SEC_FETCH_SITE'))
-    csrf = property(lambda self: self.env.get('HTTP_X_CSRF'))
     version = property(lambda self: self.env.get('HTTP_X_TDOC'))
 
     def uri(self, include_query=False, relative=False):
@@ -290,7 +287,7 @@ def endpoint(name, methods=None, final=True, authn=True, require_authn=False,
             if require_authn and ctx.user is None:
                 raise http.Error(http.UNAUTHORIZED)
             if csrf and (ctx.sec_fetch_site not in ('same-origin', 'same-site')
-                         or (ctx.version is None and ctx.csrf is None)):
+                         or ctx.version is None):
                 raise http.Error(http.FORBIDDEN)
             return fn(self, ctx)
         dfn._endpoint = name
