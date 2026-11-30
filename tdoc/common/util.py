@@ -522,15 +522,15 @@ class in_thread:
                 raise RuntimeError("await in worker thread")
         loop = asyncio.get_running_loop()
         ctx = contextvars.copy_context()
-        if (coro := inspect.currentframe().f_back.f_generator) is None:
-            raise RuntimeError("Failed to get current coroutine")
+        if (task := asyncio.current_task()) is None:
+            raise RuntimeError("No current task")
         try:
             fut = loop.run_in_executor(
-                None, functools.partial(ctx.run, run, coro))
+                None, functools.partial(ctx.run, run, task.get_coro()))
         finally:
-            coro = None  # Avoid cycles
+            task = None  # Avoid cycles
         next(fut.__await__())  # Start run() in the executor thread
-        loop.call_soon(ev.set)  # Set the event after coro suspends below
+        loop.call_soon(ev.set)  # Set the event after suspending below
         # Suspend the coroutine. It will be resumed twice:
         #  - By coro.send(None) in run(). This resumes the yield statement below
         #    in the executor thread, runs the code within the "async with"

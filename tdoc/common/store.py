@@ -719,9 +719,8 @@ class Store(database.Database):
     async def waker(self, keys, limit=None):
         seqs = None
         if self.poll_interval > 0:
-            def query():
-                with self.read_db as db: return db.notifications(keys)
-            seqs = await asyncio.to_thread(query)
+            async with util.in_thread():
+                with self.read_db as db: seqs = db.notifications(keys)
         w = Waker(limit)
         for key in keys:
             if (ws := self.wakers.get(key)) is None:
@@ -748,8 +747,6 @@ class Store(database.Database):
         if self.poll_interval > 0:
             loop = asyncio.get_running_loop()
             next_poll = loop.time() + self.poll_interval
-            def query(wakers):
-                with self.read_db as db: return db.notifications(wakers)
         with context.tags.add('db:notification'):
             while True:
                 with contextlib.suppress(TimeoutError):
@@ -761,7 +758,10 @@ class Store(database.Database):
                 self._wake.clear()
                 if next_poll is not None and (t := loop.time()) >= next_poll:
                     if self.wakers:
-                        seqs = await asyncio.to_thread(query, list(self.wakers))
+                        keys = list(self.wakers)
+                        async with util.in_thread():
+                            with self.read_db as db:
+                                seqs = db.notifications(keys)
                         self._update_waker_seqs(seqs, wakers)
                     next_poll = t + self.poll_interval
                 for w in wakers: w.wake()
