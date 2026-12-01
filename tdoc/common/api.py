@@ -102,7 +102,7 @@ class Api:
         self.domain = config.get('deployment.domain')
         self.client_config = _config.Client(config.sub('client'))
         self.cache = http.Cache()
-        self.events = EventsApi(self)
+        self.events = EventsApi(self, config.sub('events'))
         self.auth = OidcAuthApi(self, config.sub('oidc'),
                                 base_path=f'{base_path}/auth')
 
@@ -425,8 +425,9 @@ class Api:
 
 
 class EventsApi:
-    def __init__(self, api):
+    def __init__(self, api, config):
         self.api = api
+        self.config = config
         self.lock = threading.Lock()
         self.observables = {}
         self.watchers = {}
@@ -819,13 +820,17 @@ class DbObservable(DynObservable):
         try:
             store = self.events.api.store
             cv = asyncio.Condition()
-            with context.tags.add(f'obs:{self.name}'):
+            conn = contextlib.nullcontext()
+            if self.events.config.get('per_observable_db_connection', False):
+                async with util.in_thread():
+                    conn = contextlib.closing(store.connect(mode='ro'))
+            with context.tags.add(f'obs:{self.name}'), conn as pdb:
                 async with store.waker(self.wake_keys(), self._limit) as waker:
                     while True:
                         queried = False
                         try:
                             async with util.in_thread():
-                                with store.read_db as db:
+                                with (pdb or store.read_db) as db:
                                     data, until = self.query(db)
                             queried = True
                         except Exception:
