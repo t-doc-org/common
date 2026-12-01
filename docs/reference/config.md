@@ -615,6 +615,8 @@ This table configures options related to testing site repositories.
 
 ### Common database options
 
+- `cached_statements` (default: `128`): The number of SQL statements that should
+  be cached.
 - `path`: The path to the database file.
 - `pool_size` (default: `16`): The size of the read connection pool.
 - `pragma`: A table of pragmas to set on database connections.

@@ -179,6 +179,7 @@ class Database:
             raise Exception("No database path defined")
         self.read_cache = config.get('read_cache', 'private')
         self.timeout = config.get('timeout', 5)
+        self.cached_statements = config.get('cached_statements', 128)
         self.pragma = config.get('pragma', {}).copy()
         # The defaults are based on <https://kerkour.com/sqlite-for-servers>.
         self.pragma.setdefault('synchronous', 'normal')
@@ -254,6 +255,7 @@ class Database:
         # and autocommit=False always has a transaction open. Open the
         # connection with autocommit=True, then switch after configuration.
         db = sqlite3.connect(uri, uri=True, timeout=self.timeout,
+                             cached_statements=self.cached_statements,
                              factory=factory, autocommit=True,
                              isolation_level=isolation_level,
                              check_same_thread=False)
