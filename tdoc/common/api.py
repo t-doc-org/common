@@ -415,13 +415,13 @@ class Api:
     # TODO(1.4): Remove
     @wsgi.json_endpoint('config')
     def wsgi_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.required_origin,
-                                      ctx.client, ctx.user)
+        return self.client_config.get(ctx.local, ctx.version,
+                                      ctx.required_origin, ctx.client, ctx.user)
 
     @ws.endpoint('config')
     async def ws_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.required_origin,
-                                      ctx.client, ctx.user)
+        return self.client_config.get(ctx.local, ctx.version,
+                                      ctx.required_origin, ctx.client, ctx.user)
 
 
 class EventsApi:

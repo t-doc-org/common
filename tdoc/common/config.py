@@ -4,8 +4,10 @@
 import functools
 import itertools
 import pathlib
+import re
 import tomllib
 
+from packaging import version
 import xxhash
 
 tdoc_toml = 'tdoc.toml'
@@ -96,7 +98,8 @@ class Client:
     def __init__(self, config):
         configs = config.get('configs', {})
         @functools.lru_cache(maxsize=config.get('config_cache_size', 1024))
-        def get(local, origin, client, uid):
+        def get(local, version, origin, client, uid):
+            version = self.parse_version(version)
             origin_hash = self.hash(origin)
             client_hash = self.hash(client) if client is not None else 1
             uid_hash = self.hash(f'{uid:016x}') if uid is not None else 1
@@ -105,11 +108,12 @@ class Client:
                 for m in ms:
                     if (v := m.get('local')) is not None and local != v:
                         continue
-                    if self.matches(m, 'origin', origin_hash, origin) is False:
+                    if not self.version_matches(m, version): continue
+                    if not self.matches(m, 'origin', origin_hash, origin):
                         continue
-                    if not (self.matches(m, 'client', client_hash, client) or
-                            self.matches(m, 'user', uid_hash, uid)):
+                    if not self.matches(m, 'client', client_hash, client):
                         continue
+                    if not self.matches(m, 'user', uid_hash, uid): continue
                     if (v := m.get('value')) is not None: cfg[name] = v
                     break
             return cfg
@@ -125,6 +129,32 @@ class Client:
         if vf is not None:
             vfl, vfh = vf if isinstance(vf, list) else (0, vf)
         elif vs is None:
-            return None
+            return True
         return (vf is not None and vfl <= vh < vfh) \
                or (vs is not None and v in vs)
+
+    version_re = re.compile(r'(\d+(?:\.\d+)*)[a-z]*')
+
+    @classmethod
+    def parse_version(cls, v):
+        if (m := cls.version_re.fullmatch(v)) is None: return
+        return version.Version(m[1])
+
+    version_conds = {
+        'lt': lambda v, cv: v is not None and v < cv,
+        'le': lambda v, cv: v is not None and v <= cv,
+        'gt': lambda v, cv: v is not None and v > cv,
+        'ge': lambda v, cv: v is not None and v >= cv,
+        'eq': lambda v, cv: v == cv,
+        'ne': lambda v, cv: v != cv,
+    }
+
+    @classmethod
+    def version_matches(cls, m, v):
+        if (conds := m.get('version')) is None: return True
+        for cond, cv in conds.items():
+            if (fn := cls.version_conds.get(cond)) is None:
+                raise Exception(f"Invalid version condition: {cond}")
+            cv = version.Version(cv) if cv else None
+            if not fn(v, cv): return False
+        return True

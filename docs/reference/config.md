@@ -320,18 +320,22 @@ These tables configure the values of client configs depending on request
 attributes. The list name (the part after the last `.`) corresponds to the
 config name. When computing configs, the tables in the list are matched in order
 against request attributes. The first matching table determines the value of the
-config. For a table to match, all the following conditions must be fulfilled:
+config. For a table to match, all the specified conditions must be fulfilled:
 
-- There must either be no `origin*` options, or the request origin must match
-  the `origin*` options.
-- The client ID must match the `client*` options, or the user ID must match the
-  `user*` options.
+- The `local` condition must match.
+- The `version.*` conditions must all match.
+- For `origin*`, `client*` and `user*` conditions, the corresponding attribute
+  must match either the list or the fraction condition.
 
 The following table keys can be set:
 
 - `value`: The value of the config if the attributes match.
 - `local`: When set, match only when running on a local server (`true`) or a
   deployment server (`false`).
+- `version`: When set, match only when the client version matches all the
+  specified conditions. The value is a table with keys `lt`, `le`, `gt`, `ge`,
+  `eq` and `ne` (for `<`, `<=`, `>`, `>=`, `==` and `!=`, respectively), and
+  version strings as values (e.g. `"1.2"`).
 - `origins`: A list of origins that match.
 - `origin_fraction`: The fraction of origins that match.
 - `clients`: A list of client IDs that match.
