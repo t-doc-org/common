@@ -512,8 +512,18 @@ build.</p><p><b>Reason:</b> {esc(str(e))}</p>""")
 
     def find_files(self, root, *, file_pred=lambda p, r: True, dir_pred=None,
                    missing_ok=False):
-        if missing_ok and not root.exists(): return
         def on_error(e): _log.error("Scan: %(exc)s", exc=e)
+        try:
+            st = root.stat()
+            if stat.S_ISREG(st.st_mode):
+                if file_pred(root, root): yield root, st.st_mtime_ns
+                return
+        except FileNotFoundError as e:
+            if not missing_ok: on_error(e)
+            return
+        except Exception as e:
+            on_error(e)
+            return
         for parent, dirs, files in root.walk(on_error=on_error):
             for fn in files:
                 path = parent / fn
