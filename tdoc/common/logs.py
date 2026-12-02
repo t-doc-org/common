@@ -223,7 +223,7 @@ def compress(src, dst):
 
 @contextlib.contextmanager
 def configure(*, config=None, level=WARNING, stderr=None, stream=False,
-              debug=False, on_upgrade=None, db_logs=True):
+              aio=None, debug=False, on_upgrade=None, db_logs=True):
     if config is None: config = _config.Server({})
     transport = config.get('transport', 'queue')
 
@@ -271,7 +271,7 @@ def configure(*, config=None, level=WARNING, stderr=None, stream=False,
 
         for c in config.subs('databases'):
             if not db_logs or not c.get('enabled', True): continue
-            lst = LogStore(config=c, stderr=stderr)
+            lst = LogStore(config=c, aio=aio, stderr=stderr)
             lst.check_version(on_upgrade)
             stack.enter_context(lst)
             dbh = DatabaseHandler(lst)
@@ -402,8 +402,8 @@ class Connection(database.Connection):
 class LogStore(database.Database):
     WriteConnection = Connection = Connection
 
-    def __init__(self, *, config, stderr=None, **kwargs):
-        super().__init__(config=config, type='logs', **kwargs)
+    def __init__(self, *, config, aio, stderr=None, **kwargs):
+        super().__init__(config=config, type='logs', aio=aio, **kwargs)
         self.stderr = stderr
         self.flush_interval = config.get('flush_interval', 5)
         self.purge_interval = util.timedelta_to_nsec(util.parse_duration(
@@ -458,7 +458,7 @@ class LogStore(database.Database):
                 if self.queue: recs, self.queue = self.queue, []
             if recs:
                 try:
-                    with context.tags.add('log'), self.write_db as db:
+                    with context.tags.add('log'), self.write as db:
                         db.log(recs)
                 except Exception as e:
                     if self.stderr is not None:
@@ -469,7 +469,7 @@ class LogStore(database.Database):
             if next_purge is None or (now := time.monotonic_ns()) < next_purge:
                 continue
             try:
-                with context.tags.add('purge'), self.write_db as db:
+                with context.tags.add('purge'), self.write as db:
                     db.purge(self.purge_specs)
             except Exception as e:
                 if self.stderr is not None:

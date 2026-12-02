@@ -140,7 +140,7 @@ class Api:
         if token := ctx.token:
             user = None
             try:
-                with context.tags.add('auth'), self.store.read_db as db:
+                with context.tags.add('auth'), self.store.read() as db:
                     user = db.tokens.authenticate(token)
             except Exception:
                 _log.exception("Authentication failure", event='auth:error')
@@ -156,7 +156,7 @@ class Api:
             user = None
             try:
                 async with util.in_thread():
-                    with context.tags.add('auth'), self.store.read_db as db:
+                    with context.tags.add('auth'), self.store.read() as db:
                         user = db.tokens.authenticate(token)
             except Exception:
                 _log.exception("Authentication failure", event='auth:error')
@@ -200,7 +200,7 @@ class Api:
     def wsgi_metrics(self, ctx):
         origin = '' if ctx.local else o if (o := ctx.origin) is not None \
                  else ctx.server_origin
-        with self.store.read_db as db:
+        with self.store.read() as db:
             ctx.check(self.has_perm(ctx, db, 'metrics:read', origin=origin))
         if ctx.method == http.OPTIONS:
             ctx.respond(http.OK, [('Allow', 'OPTIONS,GET')])
@@ -226,18 +226,18 @@ class Api:
         origin = ctx.required_origin
         instance = f'u:{ctx.user:016x}'
         if editor := req.get('init'):
-            with self.store.read_db as db:
+            with self.store.read() as db:
                 version, text = db.editors.text(origin, editor, instance)
                 return {'version': version, 'text': text, 'instance': instance}
         elif editor := req.get('pull'):
-            with self.store.read_db as db:
+            with self.store.read() as db:
                 version = ctx.arg(req, 'version')
                 updates = db.editors.history(origin, editor, instance, version)
                 return {'updates': updates}
         elif editor := req.get('push'):
             version, client, updates, text = ctx.args(
                 req, 'version', 'client', 'updates', 'text')
-            with self.store.write_db as db:
+            with self.store.write as db:
                 success = db.editors.add_updates(
                     origin, editor, instance, version, client,
                     updates, text, ctx.user)
@@ -250,13 +250,13 @@ class Api:
         instance = f'u:{ctx.user:016x}'
         if editor := req.get('init'):
             async with util.in_thread():
-                with self.store.read_db as db:
+                with self.store.read() as db:
                     version, text = db.editors.text(origin, editor, instance)
             return {'version': version, 'text': text, 'instance': instance}
         elif editor := req.get('pull'):
             version = ctx.arg(req, 'version')
             async with util.in_thread():
-                with self.store.read_db as db:
+                with self.store.read() as db:
                     updates = db.editors.history(origin, editor, instance,
                                                  version)
             return {'updates': updates}
@@ -264,7 +264,7 @@ class Api:
             version, client, updates, text = ctx.args(
                 req, 'version', 'client', 'updates', 'text')
             async with util.in_thread():
-                with self.store.write_db as db:
+                with self.store.write as db:
                     success = db.editors.add_updates(
                         origin, editor, instance, version, client,
                         updates, text, ctx.user)
@@ -276,7 +276,7 @@ class Api:
     @context.tags.add('ep:poll')
     def wsgi_poll(self, ctx, req):
         origin = ctx.required_origin
-        with self.store.write_db as db:
+        with self.store.write as db:
             if polls := req.get('open'):
                 ctx.check(self.has_perm(ctx, db, 'polls:control'))
                 for poll in polls:
@@ -309,7 +309,7 @@ class Api:
     async def ws_poll(self, ctx, req):
         origin = ctx.required_origin
         async with util.in_thread():
-            with self.store.write_db as db:
+            with self.store.write as db:
                 if polls := req.get('open'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
                     for poll in polls:
@@ -343,12 +343,12 @@ class Api:
     @context.tags.add('ep:repo')
     def wsgi_repo(self, ctx, req):
         if req.get('info'):
-            with self.store.read_db as db:
+            with self.store.read() as db:
                 enabled, prefix = db.repo.auth(ctx.user)
             return {'user': f'0x{ctx.user:016x}', 'enabled': enabled,
                     'prefix': prefix}
         if req.get('reset'):
-            with self.store.write_db as db:
+            with self.store.write as db:
                 if not db.repo.auth(ctx.user)[0]:
                     raise http.Error(http.FORBIDDEN)
                 rounds = self.config.get('repo.bcrypt_rounds', 10)
@@ -360,13 +360,13 @@ class Api:
     async def ws_repo(self, ctx, req):
         if req.get('info'):
             async with util.in_thread():
-                with self.store.read_db as db:
+                with self.store.read() as db:
                     enabled, prefix = db.repo.auth(ctx.user)
             return {'user': f'0x{ctx.user:016x}', 'enabled': enabled,
                     'prefix': prefix}
         if req.get('reset'):
             async with util.in_thread():
-                with self.store.write_db as db:
+                with self.store.write as db:
                     if not db.repo.auth(ctx.user)[0]:
                         raise ws.Error(ws.PERMISSION_DENIED)
                     rounds = self.config.get('repo.bcrypt_rounds', 10)
@@ -381,7 +381,7 @@ class Api:
         origin = ctx.required_origin
         page = ctx.arg(req, 'page')
         show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
-        with self.store.write_db as db:
+        with self.store.write as db:
             ctx.check(self.has_perm(ctx, db, 'solutions:write'))
             db.solutions.set_show(origin, page, show)
         return {}
@@ -392,7 +392,7 @@ class Api:
         page = ctx.arg(req, 'page')
         show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
         async with util.in_thread():
-            with self.store.write_db as db:
+            with self.store.write as db:
                 ctx.check(self.has_perm(ctx, db, 'solutions:write'))
                 db.solutions.set_show(origin, page, show)
         return {}
@@ -402,14 +402,14 @@ class Api:
     @context.tags.add('ep:user')
     def wsgi_user(self, ctx, req):
         origin = ctx.required_origin
-        with self.store.read_db as db: info = db.users.info(origin, ctx.user)
+        with self.store.read() as db: info = db.users.info(origin, ctx.user)
         return info
 
     @ws.endpoint('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
         origin = ctx.required_origin
         async with util.in_thread():
-            with self.store.read_db as db:
+            with self.store.read() as db:
                 return db.users.info(origin, ctx.user)
 
     # TODO(1.4): Remove
@@ -830,7 +830,7 @@ class DbObservable(DynObservable):
                         queried = False
                         try:
                             async with util.in_thread():
-                                with (pdb or store.read_db) as db:
+                                with (pdb or store.read()) as db:
                                     data, until = self.query(db)
                             queried = True
                         except Exception:
@@ -981,7 +981,7 @@ class OidcAuthApi:
                             for i, icfg in self.issuers.items()]}
         if ctx.user is not None:
             resp['logins'] = logins = []
-            with self.api.store.read_db as db:
+            with self.api.store.read() as db:
                 for id_token, updated in db.oidc.logins(ctx.user):
                     if (icfg := self.token_issuer(id_token)) is None: continue
                     name = self.token_name(id_token)
@@ -1002,7 +1002,7 @@ class OidcAuthApi:
         if ctx.user is not None:
             resp['logins'] = logins = []
             async with util.in_thread():
-                with self.api.store.read_db as db:
+                with self.api.store.read() as db:
                     for id_token, updated in db.oidc.logins(ctx.user):
                         if (icfg := self.token_issuer(id_token)) is None:
                             continue
@@ -1023,7 +1023,7 @@ class OidcAuthApi:
     def wsgi_update(self, ctx, req):
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
-            with self.api.store.write_db as db:
+            with self.api.store.write as db:
                 id_token = db.oidc.remove_login(ctx.user, iss, sub)
                 count = sum(1 for it, _ in db.oidc.logins(ctx.user)
                             if self.token_issuer(it) is not None)
@@ -1042,7 +1042,7 @@ class OidcAuthApi:
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
             async with util.in_thread():
-                with self.api.store.write_db as db:
+                with self.api.store.write as db:
                     id_token = db.oidc.remove_login(ctx.user, iss, sub)
                     count = sum(1 for it, _ in db.oidc.logins(ctx.user)
                                 if self.token_issuer(it) is not None)
@@ -1107,7 +1107,7 @@ class OidcAuthApi:
             # Handle "log in as" in local mode.
             if href_origin != http.origin(redirect_uri):
                 raise http.Error(http.BAD_REQUEST)
-            with self.api.store.read_db as db:
+            with self.api.store.read() as db:
                 try:
                     uid = db.users.uid(issuer[6:])
                 except Exception as e:
@@ -1131,7 +1131,7 @@ class OidcAuthApi:
                          code_challenge_method='S256', nonce=nonce,
                          prompt='select_account', redirect_uri=redirect_uri,
                          response_type='code', scope='openid profile email')
-        with self.api.store.write_db as db:
+        with self.api.store.write as db:
             db.oidc.create_state(state_id, state)
         return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
@@ -1150,7 +1150,7 @@ class OidcAuthApi:
             if href_origin != http.origin(redirect_uri):
                 raise ws.Error(ws.INVALID_ARGUMENT)
             async with util.in_thread():
-                with self.api.store.read_db as db:
+                with self.api.store.read() as db:
                     try:
                         uid = db.users.uid(issuer[6:])
                     except Exception as e:
@@ -1175,7 +1175,7 @@ class OidcAuthApi:
                          prompt='select_account', redirect_uri=redirect_uri,
                          response_type='code', scope='openid profile email')
         async with util.in_thread():
-            with self.api.store.write_db as db:
+            with self.api.store.write as db:
                 db.oidc.create_state(state_id, state)
         return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
@@ -1188,7 +1188,7 @@ class OidcAuthApi:
             raise http.Error(http.BAD_REQUEST, "Missing state")
         state, href, params = state[0], None, None
         try:
-            with self.api.store.write_db as db:
+            with self.api.store.write as db:
                 if (state := db.oidc.state(state)) is None:
                     raise http.Error(http.BAD_REQUEST, "Bad state")
                 href, cnonce = state['href'], state['cnonce']
@@ -1320,7 +1320,7 @@ class OidcAuthApi:
     def wsgi_logout(self, ctx, req):
         ctx.set_token_cookie(None)
         if ctx.user is not None:
-            with self.api.store.write_db as db:
+            with self.api.store.write as db:
                 # Remove the token if the user has at least one login.
                 count = sum(1 for id_token, _ in db.oidc.logins(ctx.user)
                             if self.token_issuer(id_token) is not None)

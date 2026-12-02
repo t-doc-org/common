@@ -170,9 +170,10 @@ class Database:
     Connection = Connection
     WriteConnection = Connection
 
-    def __init__(self, *, config, type, mem_name=None):
+    def __init__(self, *, config, type, aio, mem_name=None):
         self.config = config
         self.type = type
+        self.aio = aio
         self.mem_name = mem_name
         self.path = config.path('path')
         if self.path is None and not mem_name:
@@ -188,10 +189,10 @@ class Database:
         self.write_isolation_level = config.get('write_isolation_level',
                                                 'immediate')
         self._mem_db = None
-        self._read_db_pool = ConnectionPool(
+        self._read_pool = ConnectionPool(
             self, mode='ro', size=self.config.get('pool_size', 16))
-        self._write_db_lock = threading.Lock()
-        self._write_db = None
+        self._write_lock = threading.Lock()
+        self._write = None
 
     @property
     def exists(self): return self.path is not None and self.path.exists()
@@ -226,11 +227,11 @@ class Database:
 
     def __exit__(self, typ, value, tb):
         self.metrics_stop()
-        self._read_db_pool.close()
-        with self._write_db_lock:
-            if (db := self._write_db) is not None:
+        self._read_pool.close()
+        with self._write_lock:
+            if (db := self._write) is not None:
                 db.close()
-                self._write_db = None
+                self._write = None
         if self._mem_db is not None:
             self._mem_db.close()
             self._mem_db = None
@@ -271,21 +272,20 @@ class Database:
         db.create_function('regexp', 2, _regexp, deterministic=True)
         return db
 
-    @property
     @contextlib.contextmanager
-    def read_db(self):
-        rdb = self._read_db_pool.get()
+    def read(self):
+        rdb = self._read_pool.get()
         try:
             with rdb as db: yield db
         finally:
-            self._read_db_pool.release(rdb)
+            self._read_pool.release(rdb)
 
     @property
     @contextlib.contextmanager
-    def write_db(self):
-        with self._write_db_lock:
-            if (wdb := self._write_db) is None:
-                wdb = self._write_db = self.connect(mode='rw')
+    def write(self):
+        with self._write_lock:
+            if (wdb := self._write) is None:
+                wdb = self._write = self.connect(mode='rw')
             with wdb as db: yield db
 
     def backup(self, db, dest):

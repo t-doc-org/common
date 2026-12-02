@@ -691,8 +691,7 @@ class Store(database.Database):
     WriteConnection = WriteConnection
 
     def __init__(self, *, config, aio, **kwargs):
-        super().__init__(config=config, type='store', **kwargs)
-        self.aio = aio
+        super().__init__(config=config, type='store', aio=aio, **kwargs)
         self.poll_interval = config.get('poll_interval', 1)
         self.wakers = {}
         self._wake = Seqs()
@@ -720,7 +719,7 @@ class Store(database.Database):
         seqs = None
         if self.poll_interval > 0:
             async with util.in_thread():
-                with self.read_db as db: seqs = db.notifications(keys)
+                with self.read() as db: seqs = db.notifications(keys)
         w = Waker(limit)
         for key in keys:
             if (ws := self.wakers.get(key)) is None:
@@ -760,7 +759,7 @@ class Store(database.Database):
                     if self.wakers:
                         keys = list(self.wakers)
                         async with util.in_thread():
-                            with self.read_db as db:
+                            with self.read() as db:
                                 seqs = db.notifications(keys)
                         self._update_waker_seqs(seqs, wakers)
                     next_poll = t + self.poll_interval

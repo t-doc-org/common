@@ -57,7 +57,8 @@ def main(argv, stdin, stdout, stderr):
             futures.ThreadPoolExecutor(thread_name_prefix='exec') as exec, \
             util.Timers(exec, _log) as timers, \
             logs.configure(config=opts.cfg.sub('logging'), level=logs.WARNING,
-                           stderr=stderr, stream=True, debug=opts.debug,
+                           stderr=stderr, stream=True, aio=aio,
+                           debug=opts.debug,
                            on_upgrade=functools.partial(on_upgrade, opts),
                            db_logs=not getattr(opts.handler, '_disable_db_logs',
                                                False)):
@@ -159,13 +160,13 @@ def get_store(opts, allow_mem=False):
 
 @contextlib.contextmanager
 def read_db(opts):
-    with get_store(opts) as st, st.read_db as db:
+    with get_store(opts) as st, st.read() as db:
         yield db
 
 
 @contextlib.contextmanager
 def write_db(opts):
-    with get_store(opts) as st, st.write_db as db:
+    with get_store(opts) as st, st.write as db:
         yield db
 
 
