@@ -699,7 +699,7 @@ class Store(database.Database):
 
     def __enter__(self):
         _log.debug("Store: %(path)s",
-                   path=self.path if self.path is not None else ':in-memory:')
+                   path=self.path if self.path is not None else ':memory:')
         res = super().__enter__()
         self.dispatcher = self.aio.create_task(
             self.dispatch(), name='store:dispatcher',

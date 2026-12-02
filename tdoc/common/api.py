@@ -797,6 +797,11 @@ def limit_interval(interval, burst=1):
 class DbObservable(DynObservable):
     def __init__(self, key, req, events, data=None, limit=None):
         super().__init__(key, req, events, data)
+        affinity = events.config.get('observable_db_affinity', 'none')
+        self._affinity = True if affinity == 'isolated' \
+                         else self.key if affinity == 'instance' \
+                         else self.name.encode() if affinity == 'type' \
+                         else None
         self._limit = limit if limit is not None else limit_interval(1, burst=4)
         self._stopping = False
         # TODO: Call directly once WSGI watching is gone
@@ -821,7 +826,7 @@ class DbObservable(DynObservable):
             store = self.events.api.store
             cv = asyncio.Condition()
             conn = contextlib.nullcontext()
-            if self.events.config.get('per_observable_db_connection', False):
+            if self._affinity is True:
                 async with util.in_thread():
                     conn = contextlib.closing(store.connect(mode='ro'))
             with context.tags.add(f'obs:{self.name}'), conn as pdb:
@@ -830,7 +835,7 @@ class DbObservable(DynObservable):
                         queried = False
                         try:
                             async with util.in_thread():
-                                with (pdb or store.read()) as db:
+                                with (pdb or store.read(self._affinity)) as db:
                                     data, until = self.query(db)
                             queried = True
                         except Exception:

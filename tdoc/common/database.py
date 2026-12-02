@@ -1,6 +1,7 @@
 # Copyright 2025 Remy Blank <remy@c-space.org>
 # SPDX-License-Identifier: MIT
 
+import collections
 import contextlib
 import datetime
 import re
@@ -10,6 +11,7 @@ import threading
 import time
 
 import prometheus_client as pc
+import xxhash
 
 from . import context, metrics, util
 
@@ -17,7 +19,8 @@ metrics.gauge(
     name='db_size', unit="bytes", labels=('db', 'part'),
     documentation="The size of database parts.")
 db_open_connections = pc.Gauge(
-    subsystem='db', name='open_connections', labelnames=('db', 'mode'),
+    subsystem='db', name='open_connections',
+    labelnames=('db', 'mode', 'affinity'),
     documentation="The number of open database connections.")
 db_transaction_duration = pc.Histogram(
     subsystem='db', name='transaction_duration', unit='seconds',
@@ -43,8 +46,17 @@ client_errors = (sqlite3.DataError, sqlite3.IntegrityError)
 
 
 class Connection(sqlite3.Connection):
+    def __init__(self, uri, /, **kwargs):
+        self.database = kwargs.pop('database')
+        self.mode = kwargs.pop('mode')
+        self.affinity = kwargs.pop('affinity')
+        super().__init__(uri, **kwargs)
+        self.__open = db_open_connections.labels(
+            self.database.type, self.mode, self.affinity)
+        self.__open.inc()
+
     def close(self):
-        db_open_connections.labels(self.database.type, self.mode).dec()
+        self.__open.dec()
         super().close()
 
     def __enter__(self):
@@ -135,30 +147,37 @@ class ConnNamespace:
 
 
 class ConnectionPool:
-    def __init__(self, database, size=0, **kwargs):
+    def __init__(self, database, config, **kwargs):
         self.database = database
-        self.size = size
+        self.cache = config.get('cache', 'private')
+        self.buckets = config.get('affinity_buckets', 64)
         self.kwargs = kwargs
         self.lock = threading.Lock()
-        self.connections = []
+        self.connections = collections.defaultdict(list)
 
     def close(self):
         with self.lock:
             conns, self.connections = self.connections, None
-        for db in conns: db.close()
+        for dbs in conns.values():
+            for db in dbs: db.close()
 
-    def get(self):
+    def get(self, affinity=None):
+        if affinity is not None:
+            bucket = f'{xxhash.xxh3_64_intdigest(affinity) % self.buckets:x}'
+        else:
+            bucket = ''
         with self.lock:
-            if self.connections: return self.connections.pop()
-        return self.database.connect(**self.kwargs)
+            if (conns := self.connections) and (dbs := conns.get(bucket)):
+                return dbs.pop()
+        return self.database.connect(cache=self.cache, affinity=bucket,
+                                     **self.kwargs)
 
     def release(self, db):
         db.rollback()
         with self.lock:
-            keep = self.connections is not None \
-                   and (self.size <= 0 or len(self.connections) < self.size)
-            if keep: self.connections.append(db)
-        if not keep: db.close()
+            if (conns := self.connections) is not None:
+                conns[db.affinity].append(db)
+        if conns is None: db.close()
 
 
 def _regexp(pat, v):
@@ -178,7 +197,6 @@ class Database:
         self.path = config.path('path')
         if self.path is None and not mem_name:
             raise Exception("No database path defined")
-        self.read_cache = config.get('read_cache', 'private')
         self.timeout = config.get('timeout', 5)
         self.cached_statements = config.get('cached_statements', 128)
         self.pragma = config.get('pragma', {}).copy()
@@ -186,11 +204,10 @@ class Database:
         self.pragma.setdefault('synchronous', 'normal')
         self.pragma.setdefault('cache_size', -250000)
         self.pragma.setdefault('temp_store', 'memory')
-        self.write_isolation_level = config.get('write_isolation_level',
+        self.write_isolation_level = config.get('write.isolation_level',
                                                 'immediate')
         self._mem_db = None
-        self._read_pool = ConnectionPool(
-            self, mode='ro', size=self.config.get('pool_size', 16))
+        self._read_pool = ConnectionPool(self, config.sub('read'), mode='ro')
         self._write_lock = threading.Lock()
         self._write = None
 
@@ -245,10 +262,10 @@ class Database:
                            (page_count - freelist_count) * self.page_size)
         db_size.add_metric((self.type, "free"), freelist_count * self.page_size)
 
-    def connect(self, *, mode, path=False, isolation_level=None, cache=None):
+    def connect(self, *, mode, path=False, isolation_level=None,
+                cache='private', affinity=''):
         if path is False: path = self.path
         if isolation_level is None: isolation_level = self.write_isolation_level
-        if cache is None: cache = 'private' if 'rw' in mode else self.read_cache
         uri = f'{path.as_uri()}?mode={mode}&cache={cache}' if path is not None \
               else f'file:{self.mem_name}?mode=memory&cache=shared'
         factory = self.WriteConnection if 'rw' in mode else self.Connection
@@ -259,10 +276,8 @@ class Database:
                              cached_statements=self.cached_statements,
                              factory=factory, autocommit=True,
                              isolation_level=isolation_level,
-                             check_same_thread=False)
-        db.mode = mode[:2]
-        db_open_connections.labels(self.type, db.mode).inc()
-        db.database = self
+                             check_same_thread=False, database=self,
+                             mode=mode[:2], affinity=affinity)
         db.execute("pragma journal_mode = wal")
         db.execute("pragma foreign_keys = on")
         for k, v in self.pragma.items(): db.execute(f"pragma {k} = {v}")
@@ -273,8 +288,8 @@ class Database:
         return db
 
     @contextlib.contextmanager
-    def read(self):
-        rdb = self._read_pool.get()
+    def read(self, affinity=None):
+        rdb = self._read_pool.get(affinity)
         try:
             with rdb as db: yield db
         finally:
