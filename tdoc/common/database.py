@@ -45,6 +45,38 @@ class Error(Exception): pass
 client_errors = (sqlite3.DataError, sqlite3.IntegrityError)
 
 
+class Cursor(sqlite3.Cursor):
+    # Disable the generic query functions. Use query(), update() and
+    # update_many() instead.
+    def execute(self, *args, **kwargs):
+        raise NotImplementedError("execute")
+
+    def executemany(self, *args, **kwargs):
+        raise NotImplementedError("executemany")
+
+    def executescript(self, *args, **kwargs):
+        # executescript() executes a COMMIT first if autocommit is
+        # LEGACY_TRANSACTION_CONTROL and there is a pending transaction.
+        raise NotImplementedError("executescript")
+
+    def create(self, sql, params=()):
+        # As a general rule (see <https://www.sqlite.org/withoutrowid.html>):
+        #  - Tables with an integer primary key should not be "without rowid"
+        #  - Tables with a non-integer or composite primary key where the
+        #    average size of a row doesn't exceed 1/20 of the page size (200
+        #    bytes for 4KiB pages) should be "without rowid".
+        sql = textwrap.dedent(sql.lstrip('\n').rstrip())
+        if not sql.endswith(';'): sql += ';'
+        return self.update(sql, params)
+
+    query = update = sqlite3.Cursor.execute
+    update_many = sqlite3.Cursor.executemany
+
+    def row(self, sql, params=(), default=None):
+        for row in self.query(sql, params): return row
+        return default
+
+
 class Connection(sqlite3.Connection):
     def __init__(self, uri, /, **kwargs):
         self.database = kwargs.pop('database')
@@ -64,7 +96,7 @@ class Connection(sqlite3.Connection):
         db = super().__enter__()
         if self.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL:
             try:
-                db.execute(f"begin {db.isolation_level or ''}")
+                db.update(f"begin {db.isolation_level or ''}")
             except BaseException:
                 db.rollback()
                 raise
@@ -85,30 +117,36 @@ class Connection(sqlite3.Connection):
     def after_commit(self, fn):
         self._after_commit.append(fn)
 
+    # These functions make it easy to forget closing cursors. Disable them.
+    def execute(self, *args, **kwargs):
+        raise NotImplementedError("execute")
+
+    def executemany(self, *args, **kwargs):
+        raise NotImplementedError("executemany")
+
     def executescript(self, *args, **kwargs):
         # executescript() executes a COMMIT first if autocommit is
         # LEGACY_TRANSACTION_CONTROL and there is a pending transaction.
         raise NotImplementedError("executescript")
 
-    def create(self, sql, params=()):
-        # As a general rule (see <https://www.sqlite.org/withoutrowid.html>):
-        #  - Tables with an integer primary key should not be "without rowid"
-        #  - Tables with a non-integer or composite primary key where the
-        #    average size of a row doesn't exceed 1/20 of the page size (200
-        #    bytes for 4KiB pages) should be "without rowid".
-        sql = textwrap.dedent(sql.lstrip('\n').rstrip())
-        if not sql.endswith(';'): sql += ';'
-        return self.execute(sql, params)
+    def cursor(self):
+        return contextlib.closing(super().cursor(Cursor))
 
-    def row(self, sql, params=(), default=None):
-        for row in self.execute(sql, params): return row
-        return default
+    def update(self, sql, params=(), /):
+        with self.cursor() as cur:
+            cur.update(sql, params)
+
+    def update_many(self, sql, params, /):
+        with self.cursor() as cur:
+            cur.update_many(sql, params)
+
+    def row(self, sql, params=(), /, default=None):
+        with self.cursor() as cur:
+            return cur.row(sql, params, default)
 
     def meta(self, key, default=None):
-        for value, in self.execute("select value from meta where key = ?",
-                                   (key,)):
-            return value
-        return default
+        return self.row("select value from meta where key = ?",
+                        (key,), default=(default,))[0]
 
     @property
     def local(self):
@@ -119,24 +157,25 @@ class Connection(sqlite3.Connection):
 
     def check_foreign_keys(self):
         violations = []
-        cursor = self.cursor()
-        cursor.row_factory = sqlite3.Row
-        for r, i, t, c in self.execute("pragma foreign_key_check"):
-            rcs, tcs = [], []
-            for row in cursor.execute(f"pragma foreign_key_list({r})"):
-                if row['id'] != c: continue
-                rcs.append(row['from'])
-                tcs.append(row['to'])
-            rowid = f"[{i}]" if i is not None else ''
-            rcs = ", ".join(rcs)
-            tcs = ", ".join(tcs)
-            violations.append(f"{r}{rowid} ({rcs}) references {t} ({tcs})")
+        with self.cursor() as cur, self.cursor() as cur2:
+            cur2.row_factory = sqlite3.Row
+            for r, i, t, c in cur.query("pragma foreign_key_check"):
+                rcs, tcs = [], []
+                for row in cur2.query(f"pragma foreign_key_list({r})"):
+                    if row['id'] != c: continue
+                    rcs.append(row['from'])
+                    tcs.append(row['to'])
+                rowid = f"[{i}]" if i is not None else ''
+                rcs = ", ".join(rcs)
+                tcs = ", ".join(tcs)
+                violations.append(f"{r}{rowid} ({rcs}) references {t} ({tcs})")
         if violations:
             raise Exception(
                 f"Foreign key check failed:\n  {"\n  ".join(violations)}")
 
     def check_integrity(self):
-        issues = [i for i, in self.execute("PRAGMA integrity_check")]
+        with self.cursor() as cur:
+            issues = [i for i, in cur.query("pragma integrity_check")]
         if issues == ['ok']: return
         raise Exception(f"Integrity check failed:\n  {"\n  ".join(issues)}")
 
@@ -162,7 +201,7 @@ class ConnectionPool:
             for db in dbs: db.close()
 
     def get(self, affinity=None):
-        if affinity is not None:
+        if affinity is not None and self.buckets > 0:
             bucket = f'{xxhash.xxh3_64_intdigest(affinity) % self.buckets:x}'
         else:
             bucket = ''
@@ -278,9 +317,10 @@ class Database:
                              isolation_level=isolation_level,
                              check_same_thread=False, database=self,
                              mode=mode[:2], affinity=affinity)
-        db.execute("pragma journal_mode = wal")
-        db.execute("pragma foreign_keys = on")
-        for k, v in self.pragma.items(): db.execute(f"pragma {k} = {v}")
+        with db.cursor() as cur:
+            cur.update("pragma journal_mode = wal")
+            cur.update("pragma foreign_keys = on")
+            for k, v in self.pragma.items(): cur.update(f"pragma {k} = {v}")
         db.autocommit = sqlite3.LEGACY_TRANSACTION_CONTROL \
                         if 'rw' in mode and db.isolation_level \
                         else False
@@ -315,7 +355,7 @@ class Database:
         if self.path is not None: self.path.touch(0o600)
         with contextlib.closing(
                 self.connect(mode='rwc', isolation_level='immediate')) as db:
-            db.execute("pragma foreign_keys = off")
+            db.update("pragma foreign_keys = off")
             with db:
                 to_version = self._upgrade(db, from_version=0,
                                            to_version=version, local=local)
@@ -325,7 +365,7 @@ class Database:
         self._version_valid(version)
         with contextlib.closing(
                 self.connect(mode='rw', isolation_level='immediate')) as db:
-            db.execute("pragma foreign_keys = off")
+            db.update("pragma foreign_keys = off")
             with db:
                 from_version = db.meta('version')
                 to_version = self._upgrade(db, from_version=from_version,
@@ -347,10 +387,13 @@ class Database:
             if on_version is not None: on_version(v)
             # For complex schema upgrades, follow:
             # https://sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes
-            fn(db, local, now)
-            db.execute("""
-                insert or replace into meta (key, value) values ('version', ?)
-            """, (v,))
+            with db.cursor() as cur:
+                # Use cur.connection.cursor() to get more cursors.
+                fn(cur, local, now)
+                cur.update("""
+                    insert or replace into meta (key, value)
+                        values ('version', ?)
+                """, (v,))
             db.check_foreign_keys()
             db.check_integrity()
             version = v
@@ -363,11 +406,11 @@ class Database:
             yield version, fn
             version += 1
 
-    def version_1(self, db, local, now):
-        db.create("""
+    def version_1(self, cur, local, now):
+        cur.create("""
             create table meta (
                 key text primary key,
                 value any
             ) strict, without rowid
         """)
-        db.execute("insert into meta values ('local', ?)", (bool(local),))
+        cur.update("insert into meta values ('local', ?)", (bool(local),))

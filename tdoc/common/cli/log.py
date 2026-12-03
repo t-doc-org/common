@@ -100,10 +100,13 @@ def cmd_query(opts):
     with contextlib.closing(lst.connect(mode='ro')) as db:
         rid = None
         while True:
-            with db:
-                for rec, rid in db.query(row_id=rid, level=opts.level,
-                                         begin=opts.begin, end=opts.end,
-                                         where=opts.where):
+            with db, db.cursor() as cur:
+                # TODO: Keep track of maximum row ID and pass that as row_id.
+                # Also, check that row ID is strictly increasing.
+                # TODO: Or query by time, and only use row_id for de-duping.
+                for rec, rid in db.list(cur, row_id=rid, level=opts.level,
+                                        begin=opts.begin, end=opts.end,
+                                        where=opts.where):
                     opts.stdout.write(f"{formatter.format(rec)}\n")
             if not opts.watch: break
             time.sleep(1)

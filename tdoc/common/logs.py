@@ -373,14 +373,14 @@ class Connection(database.Connection):
                  safe_str(getattr(r, 'ctx', None)), safe_str(r.pathname),
                  safe_int(r.lineno), safe_str(r.funcName))
                 for r in recs]
-        self.executemany("""
+        self.update_many("""
             insert into log (time, record, level, message, msg, args, exception,
                              stack_info, logger, ctx, file, line, function)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, rows)
 
-    def query(self, *, row_id=None, level=None, begin=None, end=None,
-              where=None):
+    def list(self, cur, *, row_id=None, level=None, begin=None, end=None,
+             where=None):
         terms, args = [], []
         def add_term(sql, arg):
             terms.append(sql)
@@ -391,12 +391,12 @@ class Connection(database.Connection):
         if end is not None: add_term("time < ?", database.to_nsec(end))
         if where is not None: terms.append(f"({where})")
         terms = f" where {" and ".join(terms)}" if terms else ""
-        for rid, rec in self.execute(
+        for rid, rec in cur.query(
                 f"select rowid, record from log {terms} order by time", args):
             yield logging.makeLogRecord(json.loads(rec)), rid
 
     def purge(self, where):
-        self.execute(f"delete from log where {where}", {'now': time.time_ns()})
+        self.update(f"delete from log where {where}", {'now': time.time_ns()})
 
 
 class LogStore(database.Database):
@@ -476,11 +476,11 @@ class LogStore(database.Database):
                     self.stderr.write(f"Failed to purge log table: {e}\n")
             next_purge = now + self.purge_interval
 
-    def version_1(self, db, local, now):
-        super().version_1(db, local, now)
+    def version_1(self, cur, local, now):
+        super().version_1(cur, local, now)
         # The log table is intentionally not "without rowid", because it doesn't
         # have a primary key.
-        db.create("""
+        cur.create("""
             create table log (
                 time integer not null,
                 record text not null,
@@ -497,17 +497,17 @@ class LogStore(database.Database):
                 function text
             ) strict
         """)
-        db.create("create index log_time on log (time)")
+        cur.create("create index log_time on log (time)")
 
-    def version_2(self, db, local, now):
+    def version_2(self, cur, local, now):
         # Rename the 'dev' key in meta to 'local'.
-        if not any(db.execute("select 1 from meta where key = 'local'")):
+        if not any(cur.query("select 1 from meta where key = 'local'")):
             # The 'dev' key used to not be set for logs databases. Assume such
             # databases were local. The few non-local ones will have to be fixed
             # by hand.
-            db.execute("""
+            cur.update("""
                 insert into meta values (
                     'local',
                     coalesce((select value from meta where key = 'dev'), 1))
             """)
-            db.execute("delete from meta where key = 'dev'")
+            cur.update("delete from meta where key = 'dev'")

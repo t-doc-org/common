@@ -39,10 +39,11 @@ class Connection(database.Connection):
         raise TypeError("Notification on read-only connection")
 
     def notifications(self, keys):
-        return Seqs(self.execute(f"""
-            select key, seq from notifications
-            where key in ({database.placeholders(keys)})
-        """, keys))
+        with self.cursor() as cur:
+            return Seqs(cur.query(f"""
+                select key, seq from notifications
+                where key in ({database.placeholders(keys)})
+            """, keys))
 
     def check_origin(self, origin):
         if not origin and not self.local:
@@ -86,12 +87,13 @@ class WriteConnection(Connection):
         return res
 
     def notify(self, *keys):
-        for key in keys:
-            self._notify[key] = self.row("""
-                insert into notifications (key, seq) values (?, 1)
-                on conflict do update set seq = (seq + 1) & ?
-                returning seq
-            """, (key, Seqs.mask))[0]
+        with self.cursor() as cur:
+            for key in keys:
+                self._notify[key] = cur.row("""
+                    insert into notifications (key, seq) values (?, 1)
+                    on conflict do update set seq = (seq + 1) & ?
+                    returning seq
+                """, (key, Seqs.mask))[0]
 
 
 uid_re = re.compile(r'^(0x[0-9a-f]+|[0-9]+)$')
@@ -110,21 +112,24 @@ class Users(database.ConnNamespace):
                         default=(None,))[0]
 
     def info(self, origin, uid):
-        name, = self.row("select name from users where id = ?", (uid,))
-        perms = [g for g, in self.execute("""
-            select group_ from user_memberships where (origin, user) = (?, ?)
-        """, (origin, uid))]
-        tags = []
-        if self.row("select enabled from repo_auth where user = ?", (uid,),
-                    default=(False,))[0]:
-            tags.append('repo-access')
+        with self.cursor() as cur:
+            name, = cur.row("select name from users where id = ?", (uid,))
+            perms = [g for g, in cur.query("""
+                select group_ from user_memberships
+                where (origin, user) = (?, ?)
+            """, (origin, uid))]
+            tags = []
+            if cur.row("select enabled from repo_auth where user = ?", (uid,),
+                       default=(False,))[0]:
+                tags.append('repo-access')
         return {'name': name, 'perms': perms, 'tags': tags}
 
     def uid(self, name):
         if isinstance(name, int): return name
         if uid_re.fullmatch(name): return int(name, 0)
-        uids = [u for u, in self.execute("select id from users where name = ?",
-                                         (name,))]
+        with self.cursor() as cur:
+            uids = [u for u, in cur.query("select id from users where name = ?",
+                                          (name,))]
         if len(uids) == 1: return uids[0]
         if not uids: raise database.Error(f"User not found: {name}")
         uids.sort()
@@ -132,43 +137,47 @@ class Users(database.ConnNamespace):
             f"Ambiguous user name '{name}': {" ".join(f"#{u}" for u in uids)}")
 
     def list(self, user_re='.*'):
-        return [(uid, name, database.to_datetime(created))
-                for uid, name, created in self.execute("""
-                    select id, name, created from users
-                    where name regexp :user_re
-                        or cast(id as text) regexp :user_re
-                """, {'user_re': user_re})]
+        with self.cursor() as cur:
+            return [(uid, name, database.to_datetime(created))
+                    for uid, name, created in cur.query("""
+                        select id, name, created from users
+                        where name regexp :user_re
+                            or cast(id as text) regexp :user_re
+                    """, {'user_re': user_re})]
 
     def create(self, names, unique=True):
         if invalid := [n for n in names if not n or uid_re.fullmatch(n)]:
             raise database.Error(
                 f"Invalid user names: {" ".join(invalid or '<empty>')}")
-        if unique:
-            dupes = [d for d, in self.execute(f"""
-                select distinct name from users
-                where name in ({database.placeholders(names)})
-            """, names)]
-            if dupes:
-                raise database.Error(
-                    f"Duplicate user names: {" ".join(dupes)}")
-        now = time.time_ns()
-        uids = [1 + secrets.randbelow((1 << 63) - 1) for _ in names]
-        self.executemany("""
-            insert into users (id, name, created) values (?, ?, ?)
-        """, [(uid, name, now) for uid, name in zip(uids, names)])
+        with self.cursor() as cur:
+            if unique:
+                dupes = [d for d, in cur.query(f"""
+                    select distinct name from users
+                    where name in ({database.placeholders(names)})
+                """, names)]
+                if dupes:
+                    raise database.Error(
+                        f"Duplicate user names: {" ".join(dupes)}")
+            now = time.time_ns()
+            uids = [1 + secrets.randbelow((1 << 63) - 1) for _ in names]
+            cur.update_many("""
+                insert into users (id, name, created) values (?, ?, ?)
+            """, [(uid, name, now) for uid, name in zip(uids, names)])
         return uids
 
     def memberships(self, origin, user_re='.*', transitive=False):
         self.check_origin(origin)
-        return list(self.execute("""
-            select users.id, users.name, group_, transitive
-            from user_memberships
-            left join users on users.id = user
-            where origin = :origin
-                and (users.name regexp :user_re
-                     or cast(users.id as text) regexp :user_re)
-                and (:transitive or not transitive)
-        """, {'origin': origin, 'user_re': user_re, 'transitive': transitive}))
+        with self.cursor() as cur:
+            return list(cur.query("""
+                select users.id, users.name, group_, transitive
+                from user_memberships
+                left join users on users.id = user
+                where origin = :origin
+                    and (users.name regexp :user_re
+                         or cast(users.id as text) regexp :user_re)
+                    and (:transitive or not transitive)
+            """, {'origin': origin, 'user_re': user_re,
+                  'transitive': transitive}))
 
 
 class Tokens(database.ConnNamespace):
@@ -189,17 +198,18 @@ class Tokens(database.ConnNamespace):
 
     def list(self, user_re='.*', expired=False):
         now = time.time_ns()
-        return [(uid, name, token, database.to_datetime(created),
-                 database.to_datetime(expires))
-                for token, uid, name, created, expires in self.execute("""
-                    select token, users.id, users.name, user_tokens.created,
-                           expires
-                    from user_tokens
-                    left join users on users.id = user_tokens.user
-                    where (users.name regexp :user_re
-                           or cast(users.id as text) regexp :user_re)
-                        and (:expired or expires is null or :now < expires)
-                """, {'user_re': user_re, 'expired': expired, 'now': now})]
+        with self.cursor() as cur:
+            return [(uid, name, token, database.to_datetime(created),
+                     database.to_datetime(expires))
+                    for token, uid, name, created, expires in cur.query("""
+                        select token, users.id, users.name, user_tokens.created,
+                               expires
+                        from user_tokens
+                        left join users on users.id = user_tokens.user
+                        where (users.name regexp :user_re
+                               or cast(users.id as text) regexp :user_re)
+                            and (:expired or expires is null or :now < expires)
+                    """, {'user_re': user_re, 'expired': expired, 'now': now})]
 
     def create(self, uids, expires=None, tokens=None):
         now = time.time_ns()
@@ -207,7 +217,7 @@ class Tokens(database.ConnNamespace):
         tokens = list(tokens) if tokens is not None else []
         tokens.extend(secrets.token_urlsafe()
                       for _ in range(len(uids) - len(tokens)))
-        self.executemany("""
+        self.update_many("""
             insert into user_tokens (token, user, created, expires)
                 values (?, ?, ?, ?)
         """, [(token, user, now, expires)
@@ -216,18 +226,19 @@ class Tokens(database.ConnNamespace):
 
     def expire(self, *, tokens=(), uids=(), expires=None):
         expires = database.to_nsec(expires)
-        if tokens:
-            self.executemany("""
-                update user_tokens set expires = ? where token = ?
-            """, [(expires, token) for token in tokens])
-        if uids:
-            self.executemany("""
-                update user_tokens set expires = ? where user = ?
-            """, [(expires, uid) for uid in uids])
+        with self.cursor() as cur:
+            if tokens:
+                cur.update_many("""
+                    update user_tokens set expires = ? where token = ?
+                """, [(expires, token) for token in tokens])
+            if uids:
+                cur.update_many("""
+                    update user_tokens set expires = ? where user = ?
+                """, [(expires, uid) for uid in uids])
 
     def remove(self, tokens):
         # Don't remove non-generated tokens.
-        self.executemany("delete from user_tokens where token = ?",
+        self.update_many("delete from user_tokens where token = ?",
                          [(t,) for t in tokens
                           if len(t) >= self.min_generated_token_len])
 
@@ -236,15 +247,17 @@ class Oidc(database.ConnNamespace):
     state_lifetime = 10 * 60 * 1_000_000_000
 
     def create_state(self, state, data):
-        self.execute("""
+        self.update("""
             insert into oidc_states (state, created, data) values (?, ?, ?)
         """, (state, time.time_ns(), util.to_json(data)))
 
     def state(self, state):
-        data = self.row("select data from oidc_states where state = ?",
-                        (state,), default=(None,))[0]
-        self.execute("delete from oidc_states where state = ? or created < ?",
-                     (state, time.time_ns() - self.state_lifetime))
+        with self.cursor() as cur:
+            data = cur.row("select data from oidc_states where state = ?",
+                           (state,), default=(None,))[0]
+            cur.update("""
+                delete from oidc_states where state = ? or created < ?
+            """, (state, time.time_ns() - self.state_lifetime))
         if data is None: return
         return json.loads(data)
 
@@ -254,14 +267,15 @@ class Oidc(database.ConnNamespace):
         """, (id_token['iss'], id_token['sub']), default=(None,))[0]
 
     def logins(self, user):
-        return [(json.loads(id_token), database.to_datetime(updated))
-                for id_token, updated in self.execute("""
-                    select id_token, updated from oidc_users
-                    where user = ?
-                """, (user,))]
+        with self.cursor() as cur:
+            return [(json.loads(id_token), database.to_datetime(updated))
+                    for id_token, updated in cur.query("""
+                        select id_token, updated from oidc_users
+                        where user = ?
+                    """, (user,))]
 
     def add_login(self, user, id_token):
-        self.execute("""
+        self.update("""
             insert or replace into oidc_users
                 (issuer, subject, user, id_token, updated)
             values (?, ?, ?, ?, ?)
@@ -269,14 +283,15 @@ class Oidc(database.ConnNamespace):
               util.to_json(id_token), time.time_ns()))
 
     def remove_login(self, user, issuer, subject):
-        id_token = self.row("""
-            select id_token from oidc_users
-            where (issuer, subject, user) = (?, ?, ?)
-        """, (issuer, subject, user), default=(None,))[0]
-        if id_token is not None: id_token = json.loads(id_token)
-        self.execute("""
-            delete from oidc_users where (issuer, subject, user) = (?, ?, ?)
-        """, (issuer, subject, user))
+        with self.cursor() as cur:
+            id_token = cur.row("""
+                select id_token from oidc_users
+                where (issuer, subject, user) = (?, ?, ?)
+            """, (issuer, subject, user), default=(None,))[0]
+            if id_token is not None: id_token = json.loads(id_token)
+            cur.update("""
+                delete from oidc_users where (issuer, subject, user) = (?, ?, ?)
+            """, (issuer, subject, user))
         return id_token
 
 
@@ -288,24 +303,25 @@ class Repo(database.ConnNamespace):
         return bool(enabled), prefix
 
     def list_users(self, user_re='.*'):
-        return [(uid, name, bool(enabled), prefix)
-                for uid, name, enabled, prefix in self.execute("""
-                    select users.id, users.name, repo_auth.enabled,
-                        repo_auth.prefix
-                    from repo_auth
-                    left join users on users.id = repo_auth.user
-                    where users.name regexp :user_re
-                        or cast(users.id as text) regexp :user_re
-                """, {'user_re': user_re})]
+        with self.cursor() as cur:
+            return [(uid, name, bool(enabled), prefix)
+                    for uid, name, enabled, prefix in cur.query("""
+                        select users.id, users.name, repo_auth.enabled,
+                            repo_auth.prefix
+                        from repo_auth
+                        left join users on users.id = repo_auth.user
+                        where users.name regexp :user_re
+                            or cast(users.id as text) regexp :user_re
+                    """, {'user_re': user_re})]
 
     def enable_auth(self, uid, enable):
-        self.execute("""
+        self.update("""
             insert into repo_auth (user, enabled) values (:uid, :enable)
             on conflict (user) do update set enabled = :enable
         """, {'uid': uid, 'enable': bool(enable)})
 
     def reset_password(self, uid):
-        self.execute("""
+        self.update("""
             insert into repo_auth (user, password, prefix)
                 values (:uid, null, null)
             on conflict (user) do update
@@ -318,7 +334,7 @@ class Repo(database.ConnNamespace):
         kwargs = {'rounds': rounds} if rounds is not None else {}
         hashed = bcrypt.hashpw(password.encode('ascii'),
                                bcrypt.gensalt(**kwargs))
-        self.execute("""
+        self.update("""
             insert into repo_auth (user, password, prefix)
                 values (:uid, :pw, :prefix)
             on conflict (user) do update
@@ -330,64 +346,70 @@ class Repo(database.ConnNamespace):
 
 class Groups(database.ConnNamespace):
     def list(self, group_re='.*'):
-        return [g for g, in self.execute("""
-                    select distinct group_ from user_memberships
-                    where group_ regexp :group_re
-                    union
-                    select distinct group_ from group_memberships
-                    where group_ regexp :group_re
-                    union
-                    select distinct member from group_memberships
-                    where member regexp :group_re
-                """, {'group_re': group_re})]
+        with self.cursor() as cur:
+            return [g for g, in cur.query("""
+                        select distinct group_ from user_memberships
+                        where group_ regexp :group_re
+                        union
+                        select distinct group_ from group_memberships
+                        where group_ regexp :group_re
+                        union
+                        select distinct member from group_memberships
+                        where member regexp :group_re
+                    """, {'group_re': group_re})]
 
     def members(self, origin, group_re='.*', transitive=False):
         self.check_origin(origin)
-        return list(self.execute("""
-            select group_, 'user', users.name, transitive from user_memberships
-            left join users on users.id = user
-            where origin = :origin and group_ regexp :group_re
-              and (:transitive or not transitive)
-            union all
-            select group_, 'group', member, false from group_memberships
-            where origin = :origin and group_ regexp :group_re
-        """, {'origin': origin, 'group_re': group_re,
-              'transitive': transitive}))
+        with self.cursor() as cur:
+            return list(cur.query("""
+                select group_, 'user', users.name, transitive
+                from user_memberships
+                left join users on users.id = user
+                where origin = :origin and group_ regexp :group_re
+                  and (:transitive or not transitive)
+                union all
+                select group_, 'group', member, false from group_memberships
+                where origin = :origin and group_ regexp :group_re
+            """, {'origin': origin, 'group_re': group_re,
+                  'transitive': transitive}))
 
     def memberships(self, origin, group_re='.*'):
         self.check_origin(origin)
-        return list(self.execute("""
-            select member, group_ from group_memberships
-            where origin = ? and member regexp ?
-        """, (origin, group_re)))
+        with self.cursor() as cur:
+            return list(cur.query("""
+                select member, group_ from group_memberships
+                where origin = ? and member regexp ?
+            """, (origin, group_re)))
 
     def modify(self, origin, groups, add_users=None, add_groups=None,
                remove_users=None, remove_groups=None):
         self.check_origin(origin)
-        if add_users:
-            self.executemany("""
-                insert or replace into user_memberships
-                    (origin, user, group_, transitive) values (?, ?, ?, false)
-            """, [(origin, self.users.uid(user), group) for user in add_users
-                  for group in groups])
-        if remove_users:
-            self.executemany("""
-                delete from user_memberships
-                where (origin, user, group_) = (?, ?, ?)
-            """, [(origin, self.users.uid(user), group) for user in remove_users
-                  for group in groups])
-        if add_groups:
-            self.executemany("""
-                insert or ignore into group_memberships (origin, member, group_)
-                    values (?, ?, ?)
-            """, [(origin, name, group) for name in add_groups
-                  for group in groups])
-        if remove_groups:
-            self.executemany("""
-                delete from group_memberships
-                where (origin, member, group_) = (?, ?, ?)
-            """, [(origin, name, group) for name in remove_groups
-                  for group in groups])
+        with self.cursor() as cur:
+            if add_users:
+                cur.update_many("""
+                    insert or replace into user_memberships
+                        (origin, user, group_, transitive)
+                    values (?, ?, ?, false)
+                """, [(origin, self.users.uid(user), group)
+                      for user in add_users for group in groups])
+            if remove_users:
+                cur.update_many("""
+                    delete from user_memberships
+                    where (origin, user, group_) = (?, ?, ?)
+                """, [(origin, self.users.uid(user), group)
+                      for user in remove_users for group in groups])
+            if add_groups:
+                cur.update_many("""
+                    insert or ignore into group_memberships
+                        (origin, member, group_) values (?, ?, ?)
+                """, [(origin, name, group) for name in add_groups
+                      for group in groups])
+            if remove_groups:
+                cur.update_many("""
+                    delete from group_memberships
+                    where (origin, member, group_) = (?, ?, ?)
+                """, [(origin, name, group) for name in remove_groups
+                      for group in groups])
         self.compute_transitive_memberships(origin)
 
     def clone(self, src_origin, dst_origin):
@@ -396,43 +418,45 @@ class Groups(database.ConnNamespace):
         if src_origin == dst_origin:
             raise database.Error(
                 "Cloning group memberships within the same origin")
-        self.execute("""
-            insert or ignore into user_memberships
-                (origin, user, group_, transitive)
-            select ?, user, group_, false from user_memberships
-            where origin = ? and not transitive
-        """, (dst_origin, src_origin))
-        self.execute("""
-            insert or ignore into group_memberships (origin, member, group_)
-            select ?, member, group_ from group_memberships where origin = ?
-        """, (dst_origin, src_origin))
+        with self.cursor() as cur:
+            cur.update("""
+                insert or ignore into user_memberships
+                    (origin, user, group_, transitive)
+                select ?, user, group_, false from user_memberships
+                where origin = ? and not transitive
+            """, (dst_origin, src_origin))
+            cur.update("""
+                insert or ignore into group_memberships (origin, member, group_)
+                select ?, member, group_ from group_memberships where origin = ?
+            """, (dst_origin, src_origin))
         self.compute_transitive_memberships(dst_origin)
 
     def compute_transitive_memberships(self, origin):
-        items = list(self.execute("""
-            select user, group_ from user_memberships
-            where origin = ? and not transitive
-        """, (origin,)))
-        gm = {}
-        for member, group in self.execute("""
-                    select member, group_ from group_memberships
-                    where origin = ?
-                """, (origin,)):
-            gm.setdefault(member, []).append(group)
-        trans = set()
-        while items:
-            uid, group = it = items.pop()
-            if it in trans: continue
-            trans.add(it)
-            items.extend((uid, g) for g in gm.get(group, []))
-        self.execute("""
-            delete from user_memberships where origin = ? and transitive
-        """, (origin,))
-        self.executemany("""
-            insert or ignore into
-                user_memberships (origin, user, group_, transitive)
-                values (?, ?, ?, true)
-        """, [(origin, uid, group) for uid, group in trans])
+        with self.cursor() as cur:
+            items = list(cur.query("""
+                select user, group_ from user_memberships
+                where origin = ? and not transitive
+            """, (origin,)))
+            gm = {}  # TODO: Use defaultdict
+            for member, group in cur.query("""
+                        select member, group_ from group_memberships
+                        where origin = ?
+                    """, (origin,)):
+                gm.setdefault(member, []).append(group)
+            trans = set()
+            while items:
+                uid, group = it = items.pop()
+                if it in trans: continue
+                trans.add(it)
+                items.extend((uid, g) for g in gm.get(group, []))
+            cur.update("""
+                delete from user_memberships where origin = ? and transitive
+            """, (origin,))
+            cur.update_many("""
+                insert or ignore into
+                    user_memberships (origin, user, group_, transitive)
+                    values (?, ?, ?, true)
+            """, [(origin, uid, group) for uid, group in trans])
 
 
 class Solutions(database.ConnNamespace):
@@ -441,7 +465,7 @@ class Solutions(database.ConnNamespace):
         return f'solutions:{origin}:{page}'
 
     def set_show(self, origin, page, show):
-        self.execute("""
+        self.update("""
             insert or replace into solutions (origin, page, show)
                 values (?, ?, ?)
         """, (origin, page, show))
@@ -463,7 +487,7 @@ class Polls(database.ConnNamespace):
         return f'polls:{origin}:{poll}:{voter}'
 
     def open(self, origin, poll, mode, answers, expires=None):
-        self.execute("""
+        self.update("""
             insert into polls
                 (origin, id, mode, answers, expires, results, solutions)
                 values (:origin, :poll, :mode, :answers, :expires, 0, 0)
@@ -475,7 +499,7 @@ class Polls(database.ConnNamespace):
         self.notify(self.poll_key(origin, poll))
 
     def close(self, origin, ids):
-        self.executemany("""
+        self.update_many("""
             insert into polls (origin, id, mode) values (?, ?, null)
             on conflict do update set mode = null
         """, [(origin, p) for p in ids])
@@ -483,7 +507,7 @@ class Polls(database.ConnNamespace):
 
     def results(self, origin, ids, value):
         value = bool(value)
-        self.executemany("""
+        self.update_many("""
             insert into polls (origin, id, results)
                 values (:origin, :poll, :results)
             on conflict do update set results = :results
@@ -492,7 +516,7 @@ class Polls(database.ConnNamespace):
 
     def solutions(self, origin, ids, value):
         value = bool(value)
-        self.executemany("""
+        self.update_many("""
             insert into polls (origin, id, solutions)
                 values (:origin, :poll, :solutions)
             on conflict do update set solutions = :solutions
@@ -502,13 +526,14 @@ class Polls(database.ConnNamespace):
     def clear(self, origin, ids):
         phs = database.placeholders(ids)
         args = (origin, *ids)
-        voters = list(self.execute(f"""
-            select distinct poll, voter from poll_votes
-            where origin = ? and poll in ({phs})
-        """, args))
-        self.execute(f"""
-            delete from poll_votes where origin = ? and poll in ({phs})
-        """, args)
+        with self.cursor() as cur:
+            voters = list(cur.query(f"""
+                select distinct poll, voter from poll_votes
+                where origin = ? and poll in ({phs})
+            """, args))
+            cur.update(f"""
+                delete from poll_votes where origin = ? and poll in ({phs})
+            """, args)
         self.notify(*(self.poll_key(origin, p) for p in ids),
                     *(self.voter_key(origin, p, v) for p, v in voters))
 
@@ -524,57 +549,60 @@ class Polls(database.ConnNamespace):
             raise database.Error("Invalid answer")
         self.notify(self.poll_key(origin, poll),
                     self.voter_key(origin, poll, voter))
-        if not vote:
-            self.execute("""
-                delete from poll_votes
-                where (origin, poll, voter, answer) = (?, ?, ?, ?)
+        with self.cursor() as cur:
+            if not vote:
+                cur.update("""
+                    delete from poll_votes
+                    where (origin, poll, voter, answer) = (?, ?, ?, ?)
+                """, (origin, poll, voter, answer))
+                return
+            if mode != 'multi':
+                cur.update("""
+                    delete from poll_votes
+                    where (origin, poll, voter) = (?, ?, ?) and answer != ?
+                """, (origin, poll, voter, answer))
+            cur.update("""
+                insert or replace into poll_votes
+                    (origin, poll, voter, answer) values (?, ?, ?, ?)
             """, (origin, poll, voter, answer))
-            return
-        if mode != 'multi':
-            self.execute("""
-                delete from poll_votes
-                where (origin, poll, voter) = (?, ?, ?) and answer != ?
-            """, (origin, poll, voter, answer))
-        self.execute("""
-            insert or replace into poll_votes
-                (origin, poll, voter, answer) values (?, ?, ?, ?)
-        """, (origin, poll, voter, answer))
-        voters, = self.row("""
-            select count(distinct voter) from poll_votes
-            where (origin, poll) = (?, ?)
-        """, (origin, poll))
+            voters = cur.row("""
+                select count(distinct voter) from poll_votes
+                where (origin, poll) = (?, ?)
+            """, (origin, poll))[0]
         if voters > max_voters_per_poll: raise database.Error("Too many voters")
 
     def poll_data(self, origin, poll, force_results=False):
-        mode, exp, results, solutions = self.row("""
-            select mode, expires, results, solutions from polls
-            where (origin, id) = (?, ?)
-        """, (origin, poll), default=(None, None, False, False))
-        if exp is not None and time.time_ns() >= exp: mode = None
-        voters, votes = self.row("""
-            select count(distinct voter), count(*) from poll_votes
-            where (origin, poll) = (?, ?)
-        """, (origin, poll))
-        data = {'open': mode is not None, 'results': bool(results),
-                'solutions': bool(solutions), 'voters': voters, 'votes': votes,
-                'exp': exp}
-        if results or force_results:
-            data['answers'] = dict(self.execute("""
-                select answer, count(*) from poll_votes
+        with self.cursor() as cur:
+            mode, exp, results, solutions = cur.row("""
+                select mode, expires, results, solutions from polls
+                where (origin, id) = (?, ?)
+            """, (origin, poll), default=(None, None, False, False))
+            if exp is not None and time.time_ns() >= exp: mode = None
+            voters, votes = cur.row("""
+                select count(distinct voter), count(*) from poll_votes
                 where (origin, poll) = (?, ?)
-                group by answer order by answer
-            """, (origin, poll)))
+            """, (origin, poll))
+            data = {'open': mode is not None, 'results': bool(results),
+                    'solutions': bool(solutions), 'voters': voters,
+                    'votes': votes, 'exp': exp}
+            if results or force_results:
+                data['answers'] = dict(cur.query("""
+                    select answer, count(*) from poll_votes
+                    where (origin, poll) = (?, ?)
+                    group by answer order by answer
+                """, (origin, poll)))
         return data
 
     def votes_data(self, origin, voter, pids):
-        votes = {}
-        for p, a in self.execute(f"""
-                    select poll, answer from poll_votes
-                    where (origin, voter) = (?, ?)
-                      and poll in ({database.placeholders(pids)})
-                    order by poll, answer
-                """, (origin, voter, *pids)):
-            votes.setdefault(p, []).append(a)
+        with self.cursor() as cur:
+            votes = {}  # TODO: Use defaultdict
+            for p, a in cur.query(f"""
+                        select poll, answer from poll_votes
+                        where (origin, voter) = (?, ?)
+                          and poll in ({database.placeholders(pids)})
+                        order by poll, answer
+                    """, (origin, voter, *pids)):
+                votes.setdefault(p, []).append(a)
         return {'votes': votes}
 
 
@@ -597,24 +625,26 @@ class Editors(database.ConnNamespace):
         return version + 1, json.loads(text) if text is not None else None
 
     def history(self, origin, editor, instance, version):
-        iid = self.row("""
-            select id from editor_instances
-            where (origin, editor, instance) = (?, ?, ?)
-        """, (origin, editor, instance), default=(None,))[0]
-        if iid is None: return []
-        updates, wv = [], version - 1
-        for v, c, us in self.execute("""
-                    select version, client, updates from editor_histories
-                    where instance = ? and version >= ?
-                    order by version
-                """, (iid, version)):
-            us = json.loads(us)
-            if not updates and (lu := v - version + 1) < len(us): us = us[:lu]
-            updates.append((c, us))
-            wv += len(us)
-            if v != wv:
-                raise database.Error(
-                    f"Inconsistent editor history entry at version {v}")
+        with self.cursor() as cur:
+            iid = cur.row("""
+                select id from editor_instances
+                where (origin, editor, instance) = (?, ?, ?)
+            """, (origin, editor, instance), default=(None,))[0]
+            if iid is None: return []
+            updates, wv = [], version - 1
+            for v, c, us in cur.query("""
+                        select version, client, updates from editor_histories
+                        where instance = ? and version >= ?
+                        order by version
+                    """, (iid, version)):
+                us = json.loads(us)
+                if not updates and (lu := v - version + 1) < len(us):
+                    us = us[:lu]
+                updates.append((c, us))
+                wv += len(us)
+                if v != wv:
+                    raise database.Error(
+                        f"Inconsistent editor history entry at version {v}")
         return updates
 
     def add_updates(self, origin, editor, instance, version, client, updates,
@@ -624,34 +654,35 @@ class Editors(database.ConnNamespace):
         if not isinstance(updates, list):
             raise database.Error("Invalid type for updates")
         if len(updates) == 0: return True
-        iid, v = self.row("""
-            select id, version from editor_instances
-            where (origin, editor, instance) = (?, ?, ?)
-        """, (origin, editor, instance), default=(None, -1))
-        if version != (want := v + 1):
-            if version > want:
-                raise database.Error(
-                    f"Editor update version too large: {version} > {want}")
-            return False
-        version += len(updates) - 1
-        if iid is None:
-            cur = self.execute("""
-                insert into editor_instances
-                    (origin, editor, instance, version, text)
-                values (?, ?, ?, ?, ?)
-            """, (origin, editor, instance, version, util.to_json(text)))
-            iid = cur.lastrowid
-        else:
-            self.execute("""
-                update editor_instances set (version, text) = (?, ?)
-                where id = ?
-            """, (version, util.to_json(text), iid))
-        self.execute("""
-            insert into editor_histories
-                (instance, version, client, updates, time, user)
-            values (?, ?, ?, ?, ?, ?)
-        """, (iid, version, client, util.to_json(updates), time.time_ns(),
-              user))
+        with self.cursor() as cur:
+            iid, v = cur.row("""
+                select id, version from editor_instances
+                where (origin, editor, instance) = (?, ?, ?)
+            """, (origin, editor, instance), default=(None, -1))
+            if version != (want := v + 1):
+                if version > want:
+                    raise database.Error(
+                        f"Editor update version too large: {version} > {want}")
+                return False
+            version += len(updates) - 1
+            if iid is None:
+                cur.update("""
+                    insert into editor_instances
+                        (origin, editor, instance, version, text)
+                    values (?, ?, ?, ?, ?)
+                """, (origin, editor, instance, version, util.to_json(text)))
+                iid = cur.lastrowid
+            else:
+                cur.update("""
+                    update editor_instances set (version, text) = (?, ?)
+                    where id = ?
+                """, (version, util.to_json(text), iid))
+            cur.update("""
+                insert into editor_histories
+                    (instance, version, client, updates, time, user)
+                values (?, ?, ?, ?, ?, ?)
+            """, (iid, version, client, util.to_json(updates), time.time_ns(),
+                  user))
         self.notify(self.instance_key(origin, editor, instance))
         return True
 
@@ -772,15 +803,15 @@ class Store(database.Database):
                 ws.seq = seq
                 updated.update(ws)
 
-    def version_1(self, db, local, now):
-        super().version_1(db, local, now)
-        db.create("""
+    def version_1(self, cur, local, now):
+        super().version_1(cur, local, now)
+        cur.create("""
             create table auth (
                 token text primary key,
                 perms text not null
             ) strict
         """)
-        db.create("""
+        cur.create("""
             create table log (
                 time integer not null,
                 location text not null,
@@ -789,29 +820,29 @@ class Store(database.Database):
             ) strict
         """)
         if not local: return
-        db.execute("insert into auth (token, perms) values ('*', '*')")
+        cur.update("insert into auth (token, perms) values ('*', '*')")
 
-    def version_2(self, db, local, now):
+    def version_2(self, cur, local, now):
         # Convert the meta table to "without rowid".
-        db.create("""
+        cur.create("""
             create table meta_ (
                 key text primary key,
                 value any
             ) strict, without rowid
         """)
-        db.execute("insert into meta_ select * from meta")
-        db.execute("drop table meta")
-        db.execute("alter table meta_ rename to meta")
+        cur.update("insert into meta_ select * from meta")
+        cur.update("drop table meta")
+        cur.update("alter table meta_ rename to meta")
 
         # Create tables for user management.
-        db.create("""
+        cur.create("""
             create table users (
                 id integer primary key,
                 name text not null unique,
                 created integer not null
             ) strict
         """)
-        db.create("""
+        cur.create("""
             create table user_tokens (
                 token text primary key,
                 user integer not null,
@@ -822,7 +853,7 @@ class Store(database.Database):
         """)
 
         # Create tables for group management.
-        db.create("""
+        cur.create("""
             create table user_memberships (
                 origin text not null,
                 user integer not null,
@@ -832,7 +863,7 @@ class Store(database.Database):
                 foreign key (user) references users (id)
             ) strict, without rowid
         """)
-        db.create("""
+        cur.create("""
             create table group_memberships (
                 origin text not null,
                 member text not null,
@@ -842,7 +873,7 @@ class Store(database.Database):
         """)
 
         # Create table for solutions state management.
-        db.create("""
+        cur.create("""
             create table solutions (
                 origin text not null,
                 page text not null,
@@ -852,23 +883,23 @@ class Store(database.Database):
         """)
 
         if not local: return
-        db.execute("""
+        cur.update("""
             insert into users (id, name, created) values (1, 'admin', ?)
         """, (now,))
-        db.execute("""
+        cur.update("""
             insert into user_tokens (token, user, created)
                 values ('admin', 1, ?)
         """, (now,))
-        db.execute("""
+        cur.update("""
             insert into user_memberships (origin, user, group_, transitive)
                 values ('', 1, '*', false)
         """)
 
-    def version_3(self, db, local, now):
+    def version_3(self, cur, local, now):
         # Create tables for poll state.
         # TODO: Add an integer primary key to polls, and reference it from
         # poll_votes. Convert the latter to "without rowid".
-        db.create("""
+        cur.create("""
             create table polls (
                 origin text not null,
                 id text not null,
@@ -880,7 +911,7 @@ class Store(database.Database):
                 primary key (origin, id)
             ) strict
         """)
-        db.create("""
+        cur.create("""
             create table poll_votes (
                 origin text not null,
                 poll text not null,
@@ -891,38 +922,38 @@ class Store(database.Database):
             ) strict
         """)
 
-    def version_4(self, db, local, now):
-        db.create("""
+    def version_4(self, cur, local, now):
+        cur.create("""
             create table notifications (
                 key text primary key,
                 seq integer not null
             ) strict, without rowid
         """)
 
-    def version_5(self, db, local, now):
+    def version_5(self, cur, local, now):
         # Remove the uniqueness constraint on user names.
-        db.create("""
+        cur.create("""
             create table users_ (
                 id integer primary key,
                 name text not null,
                 created integer not null
             ) strict
         """)
-        db.execute("insert into users_ select * from users")
-        db.execute("drop table users")
-        db.execute("alter table users_ rename to users")
+        cur.update("insert into users_ select * from users")
+        cur.update("drop table users")
+        cur.update("alter table users_ rename to users")
 
         # Create tables for OIDC.
         # The oidc_users table is intentionally not "without rowid", because the
         # id_token can be large.
-        db.create("""
+        cur.create("""
             create table oidc_states (
                 state text primary key,
                 created integer not null,
                 data text not null
             ) strict, without rowid
         """)
-        db.create("""
+        cur.create("""
             create table oidc_users (
                 issuer text not null,
                 subject text not null,
@@ -933,16 +964,16 @@ class Store(database.Database):
                 foreign key (user) references users (id)
             ) strict
         """)
-        db.create("create index user_oidcs on oidc_users (user)")
+        cur.create("create index user_oidcs on oidc_users (user)")
 
-    def version_6(self, db, local, now):
+    def version_6(self, cur, local, now):
         # Drop unused tables.
-        db.execute("drop table auth")
-        db.execute("drop table log")
+        cur.update("drop table auth")
+        cur.update("drop table log")
 
-    def version_7(self, db, local, now):
+    def version_7(self, cur, local, now):
         # Create table for repository authentication.
-        db.create("""
+        cur.create("""
             create table repo_auth (
                 user integer primary key,
                 password text not null,
@@ -951,9 +982,9 @@ class Store(database.Database):
             ) strict
         """)
 
-    def version_8(self, db, local, now):
+    def version_8(self, cur, local, now):
         # Add the "enabled" column and allow rows without a password.
-        db.create("""
+        cur.create("""
             create table repo_auth_ (
                 user integer primary key,
                 enabled integer not null default 0,
@@ -962,26 +993,26 @@ class Store(database.Database):
                 foreign key (user) references users (id)
             ) strict
         """)
-        db.execute("""
+        cur.update("""
             insert into repo_auth_ (user, enabled, password, prefix)
             select user, 1, password, prefix from repo_auth
         """)
-        db.execute("drop table repo_auth")
-        db.execute("alter table repo_auth_ rename to repo_auth")
+        cur.update("drop table repo_auth")
+        cur.update("alter table repo_auth_ rename to repo_auth")
 
-    def version_9(self, db, local, now):
+    def version_9(self, cur, local, now):
         # Rename the 'dev' key in meta to 'local'.
-        if not any(db.execute("select 1 from meta where key = 'local'")):
-            db.execute("""
+        if not any(cur.query("select 1 from meta where key = 'local'")):
+            cur.update("""
                 insert into meta values (
                     'local',
                     coalesce((select value from meta where key = 'dev'), 0))
             """)
-            db.execute("delete from meta where key = 'dev'")
+            cur.update("delete from meta where key = 'dev'")
 
-    def version_10(self, db, local, now):
+    def version_10(self, cur, local, now):
         # Create tables for editor content.
-        db.create("""
+        cur.create("""
             create table editor_instances (
                 id integer primary key,
                 origin text not null,
@@ -991,11 +1022,11 @@ class Store(database.Database):
                 text text not null
             ) strict
         """)
-        db.create("""
+        cur.create("""
             create unique index editor_instances_oei
             on editor_instances (origin, editor, instance)
         """)
-        db.create("""
+        cur.create("""
             create table editor_histories (
                 instance integer not null,
                 version integer not null,
