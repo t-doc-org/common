@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
+import collections
 import contextlib
 import contextvars
 import functools
@@ -437,12 +438,12 @@ class Groups(database.ConnNamespace):
                 select user, group_ from user_memberships
                 where origin = ? and not transitive
             """, (origin,)))
-            gm = {}  # TODO: Use defaultdict
+            gm = collections.defaultdict(list)
             for member, group in cur.query("""
                         select member, group_ from group_memberships
                         where origin = ?
                     """, (origin,)):
-                gm.setdefault(member, []).append(group)
+                gm[member].append(group)
             trans = set()
             while items:
                 uid, group = it = items.pop()
@@ -595,14 +596,14 @@ class Polls(database.ConnNamespace):
 
     def votes_data(self, origin, voter, pids):
         with self.cursor() as cur:
-            votes = {}  # TODO: Use defaultdict
+            votes = collections.defaultdict(list)
             for p, a in cur.query(f"""
                         select poll, answer from poll_votes
                         where (origin, voter) = (?, ?)
                           and poll in ({database.placeholders(pids)})
                         order by poll, answer
                     """, (origin, voter, *pids)):
-                votes.setdefault(p, []).append(a)
+                votes[p].append(a)
         return {'votes': votes}
 
 

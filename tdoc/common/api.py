@@ -832,7 +832,7 @@ class DbObservable(DynObservable):
             with context.tags.add(f'obs:{self.name}'), conn as pdb:
                 async with store.waker(self.wake_keys(), self._limit) as waker:
                     while True:
-                        queried = False
+                        queried, until = False, None
                         try:
                             async with util.in_thread():
                                 with (pdb or store.read(self._affinity)) as db:
