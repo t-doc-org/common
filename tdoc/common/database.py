@@ -92,7 +92,7 @@ class Connection(sqlite3.Connection):
         super().close()
 
     def __enter__(self):
-        self._start = time.monotonic()
+        self.__start = time.monotonic()
         db = super().__enter__()
         if self.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL:
             try:
@@ -105,10 +105,11 @@ class Connection(sqlite3.Connection):
 
     def __exit__(self, typ, value, tb):
         res = super().__exit__(typ, value, tb)
+        duration = time.monotonic() - self.__start
         db_transaction_duration \
             .labels(self.database.type, self.mode,
                     ','.join(sorted(context.tags.get()))) \
-            .observe(time.monotonic() - self._start)
+            .observe(duration)
         if typ is None:
             for fn in self._after_commit: fn()
         del self._after_commit
