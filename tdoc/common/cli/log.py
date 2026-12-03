@@ -98,16 +98,14 @@ def cmd_query(opts):
     lst = logs.LogStore(config=c, aio=opts.aio)
     lst.check_version(functools.partial(cli.on_upgrade, opts))
     with contextlib.closing(lst.connect(mode='ro')) as db:
-        rid = None
+        max_rid = None
         while True:
             with db, db.cursor() as cur:
-                # TODO: Keep track of maximum row ID and pass that as row_id.
-                # Also, check that row ID is strictly increasing.
-                # TODO: Or query by time, and only use row_id for de-duping.
-                for rec, rid in db.list(cur, row_id=rid, level=opts.level,
+                for rec, rid in db.list(cur, rid=max_rid, level=opts.level,
                                         begin=opts.begin, end=opts.end,
                                         where=opts.where):
                     opts.stdout.write(f"{formatter.format(rec)}\n")
+                    if max_rid is None or rid > max_rid: max_rid = rid
             if not opts.watch: break
             time.sleep(1)
 

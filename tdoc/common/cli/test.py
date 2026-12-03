@@ -383,7 +383,9 @@ path = "tmp/store.sqlite"
         r'^ *Backing up database to: .*log\.sqlite'
             r'\.\d{4}-\d{2}-\d{2}\.\d{2}-\d{2}-\d{2}\.\d{6}$',
     ])
-    # TODO: Upgrade to latest version
+    vrun('tdoc', 'log', 'upgrade', '--debug', out=[
+        r'^Upgrading \(version: 2\): .*log\.sqlite$',
+    ])
     vrun('tdoc', 'log', 'upgrade', '--debug', out=[
         r'^Already up-to-date \(version: \d+\): .*log\.sqlite$',
     ])
@@ -399,7 +401,7 @@ path = "tmp/store.sqlite"
             r'\.\d{4}-\d{2}-\d{2}\.\d{2}-\d{2}-\d{2}\.\d{6}$',
     ])
     vrun('tdoc', 'store', 'upgrade', '--debug', out=[
-        r'^Upgrading \(version: 4+\): .*store\.sqlite$',
+        r'^Upgrading \(version: 4\): .*store\.sqlite$',
     ])
     vrun('tdoc', 'store', 'upgrade', '--debug', out=[
         r'^Already up-to-date \(version: \d+\): .*store\.sqlite$',

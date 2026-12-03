@@ -379,20 +379,20 @@ class Connection(database.Connection):
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, rows)
 
-    def list(self, cur, *, row_id=None, level=None, begin=None, end=None,
+    def list(self, cur, *, rid=None, level=None, begin=None, end=None,
              where=None):
         terms, args = [], []
         def add_term(sql, arg):
             terms.append(sql)
             args.append(arg)
-        if row_id is not None: add_term("rowid > ?", row_id)
+        if rid is not None: add_term("id > ?", rid)
         if level is not None: add_term("level >= ?", level)
         if begin is not None: add_term("time >= ?", database.to_nsec(begin))
         if end is not None: add_term("time < ?", database.to_nsec(end))
         if where is not None: terms.append(f"({where})")
         terms = f" where {" and ".join(terms)}" if terms else ""
         for rid, rec in cur.query(
-                f"select rowid, record from log {terms} order by time", args):
+                f"select id, record from log {terms} order by time", args):
             yield logging.makeLogRecord(json.loads(rec)), rid
 
     def purge(self, where):
@@ -511,3 +511,37 @@ class LogStore(database.Database):
                     coalesce((select value from meta where key = 'dev'), 1))
             """)
             cur.update("delete from meta where key = 'dev'")
+
+    def version_3(self, cur, local, now):
+        # Make the log.rowid column explicit and autoincrement, to ensure
+        # monotonicity.
+        cur.create("""
+            create table log_ (
+                id integer primary key autoincrement,
+                time integer not null,
+                record text not null,
+                level integer,
+                message text,
+                msg text,
+                args text,
+                exception text,
+                stack_info text,
+                logger text,
+                ctx text,
+                file text,
+                line integer,
+                function text
+            ) strict
+        """)
+        cur.update("""
+            insert into log_
+                (id, time, record, level, message, msg, args, exception,
+                 stack_info, logger, ctx, file, line, function)
+            select rowid, time, record, level, message, msg, args, exception,
+                   stack_info, logger, ctx, file, line, function
+            from log order by rowid
+        """)
+        cur.update("drop index log_time")
+        cur.update("drop table log")
+        cur.update("alter table log_ rename to log")
+        cur.create("create index log_time on log (time)")
