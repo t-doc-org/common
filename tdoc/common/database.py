@@ -190,6 +190,7 @@ class ConnectionPool:
         self.database = database
         self.cache = config.get('cache', 'private')
         self.buckets = config.get('affinity_buckets', 64)
+        self.rollback_on_release = config.get('rollback_on_release', True)
         self.kwargs = kwargs
         self.lock = threading.Lock()
         self.connections = collections.defaultdict(list)
@@ -212,7 +213,7 @@ class ConnectionPool:
                                      **self.kwargs)
 
     def release(self, db):
-        db.rollback()
+        if self.rollback_on_release: db.rollback()
         with self.lock:
             if (conns := self.connections) is not None:
                 conns[db.affinity].append(db)
