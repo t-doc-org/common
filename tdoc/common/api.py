@@ -829,7 +829,6 @@ class DbObservable(DynObservable):
         _log.debug("Begin: %(name)s", event='obs:begin', name=self.name)
         try:
             store = self.events.api.store
-            cv = asyncio.Condition()
             with (await self._connect()) as pdb, \
                     context.tags.add(f'obs:{self.name}'):
                 async with store.waker(self.wake_keys(), self._limit) as waker:
