@@ -820,16 +820,18 @@ class DbObservable(DynObservable):
 
     def wake_keys(self): return None
 
+    async def _connect(self):
+        if self._affinity is not True: return contextlib.nullcontext()
+        async with util.in_thread():
+            return self.events.api.store.connect(mode='ro')
+
     async def poll(self):
         _log.debug("Begin: %(name)s", event='obs:begin', name=self.name)
         try:
             store = self.events.api.store
             cv = asyncio.Condition()
-            conn = contextlib.nullcontext()
-            if self._affinity is True:
-                async with util.in_thread():
-                    conn = store.connect(mode='ro')
-            with context.tags.add(f'obs:{self.name}'), conn as pdb:
+            with (await self._connect()) as pdb, \
+                    context.tags.add(f'obs:{self.name}'):
                 async with store.waker(self.wake_keys(), self._limit) as waker:
                     while True:
                         queried, until = False, None
