@@ -19,8 +19,7 @@ metrics.gauge(
     name='db_size', unit="bytes", labels=('db', 'part'),
     documentation="The size of database parts.")
 db_open_connections = pc.Gauge(
-    subsystem='db', name='open_connections',
-    labelnames=('db', 'mode', 'affinity'),
+    subsystem='db', name='open_connections', labelnames=('db', 'mode', 'pool'),
     documentation="The number of open database connections.")
 db_transaction_duration = pc.Histogram(
     subsystem='db', name='transaction_duration', unit='seconds',
@@ -81,10 +80,10 @@ class Connection(sqlite3.Connection):
     def __init__(self, uri, /, **kwargs):
         self.database = kwargs.pop('database')
         self.mode = kwargs.pop('mode')
-        self.affinity = kwargs.pop('affinity')
+        self.pool = kwargs.pop('pool')
         super().__init__(uri, **kwargs)
         self.__open = db_open_connections.labels(
-            self.database.type, self.mode, self.affinity)
+            self.database.type, self.mode, self.pool)
         self.__open.inc()
 
     def close(self):
@@ -190,35 +189,34 @@ class ConnectionPool:
     def __init__(self, database, config, **kwargs):
         self.database = database
         self.cache = config.get('cache', 'private')
-        self.buckets = config.get('affinity_buckets', 64)
+        self.affinity_pools = config.get('affinity_pools', 64)
         self.rollback_on_release = config.get('rollback_on_release', True)
         self.kwargs = kwargs
         self.lock = threading.Lock()
-        self.connections = collections.defaultdict(list)
+        self.pools = collections.defaultdict(list)
 
     def close(self):
         with self.lock:
-            conns, self.connections = self.connections, None
-        for dbs in conns.values():
-            for db in dbs: db.close()
+            pools, self.pools = self.pools, None
+        for pool in pools.values():
+            for db in pool: db.close()
 
     def get(self, affinity=None):
-        if affinity is not None and self.buckets > 0:
-            bucket = f'{xxhash.xxh3_64_intdigest(affinity) % self.buckets:x}'
+        if affinity is not None and (ap := self.affinity_pools) > 0:
+            key = f'A{xxhash.xxh3_64_intdigest(affinity) % ap:x}'
         else:
-            bucket = ''
+            key = '@'
         with self.lock:
-            if (conns := self.connections) and (dbs := conns.get(bucket)):
-                return dbs.pop()
-        return self.database.connect(cache=self.cache, affinity=bucket,
-                                     **self.kwargs)
+            if (pools := self.pools) and (pool := pools.get(key)):
+                return pool.pop()
+        return self.database.connect(cache=self.cache, pool=key, **self.kwargs)
 
     def release(self, db):
         if self.rollback_on_release: db.rollback()
         with self.lock:
-            if (conns := self.connections) is not None:
-                conns[db.affinity].append(db)
-        if conns is None: db.close()
+            if (pools := self.pools) is not None:
+                pools[db.pool].append(db)
+        if pools is None: db.close()
 
 
 def _regexp(pat, v):
@@ -304,7 +302,7 @@ class Database:
         db_size.add_metric((self.type, "free"), freelist_count * self.page_size)
 
     def connect(self, *, mode, path=False, isolation_level=None,
-                cache='private', affinity=''):
+                cache='private', pool=''):
         if path is False: path = self.path
         if isolation_level is None: isolation_level = self.write_isolation_level
         uri = f'{path.as_uri()}?mode={mode}&cache={cache}' if path is not None \
@@ -318,7 +316,7 @@ class Database:
                              factory=factory, autocommit=True,
                              isolation_level=isolation_level,
                              check_same_thread=False, database=self,
-                             mode=mode[:2], affinity=affinity)
+                             mode=mode[:2], pool=pool)
         with db.cursor() as cur:
             cur.update("pragma journal_mode = wal")
             cur.update("pragma foreign_keys = on")

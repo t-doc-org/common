@@ -623,8 +623,8 @@ This table configures options related to testing site repositories.
   be cached.
 - `path`: The path to the database file.
 - `pragma`: A table of pragmas to set on database connections.
-- `read.affinity_buckets` (default: `64`): The number of affinity buckets in the
-  connection pool.
+- `read.affinity_pools` (default: `64`): The number of separate pools for
+  connections with affinity.
 - `read.cache` (default: `"private"`): The type of cache to use for read
   connections; one of `"private"` or `"shared"`.
 - `timeout` (default: `5`): The timeout in seconds for waiting for a locked
