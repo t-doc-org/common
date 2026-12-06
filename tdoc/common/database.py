@@ -190,7 +190,6 @@ class ConnectionPool:
         self.database = database
         self.cache = config.get('cache', 'private')
         self.affinity_pools = config.get('affinity_pools', 64)
-        self.rollback_on_release = config.get('rollback_on_release', True)
         self.kwargs = kwargs
         self.lock = threading.Lock()
         self.pools = collections.defaultdict(list)
@@ -212,7 +211,6 @@ class ConnectionPool:
         return self.database._connect(cache=self.cache, pool=key, **self.kwargs)
 
     def release(self, db):
-        if self.rollback_on_release: db.rollback()
         with self.lock:
             if (pools := self.pools) is not None:
                 pools[db.pool].append(db)
