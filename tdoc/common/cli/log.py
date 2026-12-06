@@ -69,7 +69,7 @@ def cmd_backup(opts):
     for c in opts.cfg.subs('logging.databases'):
         lst = logs.LogStore(config=c, aio=opts.aio)
         dest = cli.backup_path(lst)
-        with contextlib.closing(lst.connect(mode='ro')) as db, db:
+        with lst.connect(mode='ro') as db, db:
             opts.stdout.write(f"Backing up to: {dest}\n")
             lst.backup(db, dest)
 
@@ -97,7 +97,7 @@ def cmd_query(opts):
         raise Exception("Invalid log database index")
     lst = logs.LogStore(config=c, aio=opts.aio)
     lst.check_version(functools.partial(cli.on_upgrade, opts))
-    with contextlib.closing(lst.connect(mode='ro')) as db:
+    with lst.connect(mode='ro') as db:
         max_rid = None
         while True:
             with db, db.cursor() as cur:
@@ -115,7 +115,7 @@ def cmd_upgrade(opts):
     for i, c in enumerate(opts.cfg.subs('logging.databases')):
         if i > 0: opts.stdout.write('\n')
         lst = logs.LogStore(config=c, aio=opts.aio)
-        with contextlib.closing(lst.connect(mode='rw')) as db:
+        with lst.connect(mode='rw') as db:
             with db: version, latest = lst.version(db)
             if version == latest:
                 opts.stdout.write(

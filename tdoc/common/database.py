@@ -209,7 +209,7 @@ class ConnectionPool:
         with self.lock:
             if (pools := self.pools) and (pool := pools.get(key)):
                 return pool.pop()
-        return self.database.connect(cache=self.cache, pool=key, **self.kwargs)
+        return self.database._connect(cache=self.cache, pool=key, **self.kwargs)
 
     def release(self, db):
         if self.rollback_on_release: db.rollback()
@@ -264,7 +264,7 @@ class Database:
             if on_upgrade is not None and on_upgrade(self, None, None, None):
                 return
             raise Exception(f"Database not found: {self.path}")
-        with contextlib.closing(self.connect(mode='rw')) as db:
+        with self.connect(mode='rw') as db:
             with db: version, latest = self.version(db)
             if version == latest: return
             if on_upgrade is not None and on_upgrade(self, db, version, latest):
@@ -274,9 +274,9 @@ class Database:
 
     def __enter__(self):
         if self.path is None:
-            self._mem_db = self.connect(mode='ro')
+            self._mem_db = self._connect(mode='ro')
             self.create(local=True)  # Create in-memory DB
-        self.metrics_db = self.connect(mode='ro')
+        self.metrics_db = self._connect(mode='ro')
         self.page_size = self.metrics_db.row("pragma page_size")[0]
         self.metrics_stop = metrics.collect(self.set_metrics)
         return self
@@ -301,8 +301,11 @@ class Database:
                            (page_count - freelist_count) * self.page_size)
         db_size.add_metric((self.type, "free"), freelist_count * self.page_size)
 
-    def connect(self, *, mode, path=False, isolation_level=None,
-                cache='private', pool=''):
+    def connect(self, **kwargs):
+        return contextlib.closing(self._connect(**kwargs))
+
+    def _connect(self, *, mode, path=False, isolation_level=None,
+                 cache='private', pool=''):
         if path is False: path = self.path
         if isolation_level is None: isolation_level = self.write_isolation_level
         uri = f'{path.as_uri()}?mode={mode}&cache={cache}' if path is not None \
@@ -340,21 +343,20 @@ class Database:
     def write(self):
         with self._write_lock:
             if (wdb := self._write) is None:
-                wdb = self._write = self.connect(mode='rw')
+                wdb = self._write = self._connect(mode='rw')
             with wdb as db: yield db
 
     def backup(self, db, dest):
         if dest.exists(): raise Exception("Backup destination already exists")
         dest.touch(0o600)
-        with contextlib.closing(self.connect(path=dest, mode='rwc')) as ddb:
+        with self.connect(path=dest, mode='rwc') as ddb:
             db.backup(ddb)
 
     def create(self, version=None, local=False):
         self._version_valid(version)
         if self.exists: raise Exception(f"Database already exists: {self.path}")
         if self.path is not None: self.path.touch(0o600)
-        with contextlib.closing(
-                self.connect(mode='rwc', isolation_level='immediate')) as db:
+        with self.connect(mode='rwc', isolation_level='immediate') as db:
             db.update("pragma foreign_keys = off")
             with db:
                 to_version = self._upgrade(db, from_version=0,
@@ -363,8 +365,7 @@ class Database:
 
     def upgrade(self, version=None, on_version=None):
         self._version_valid(version)
-        with contextlib.closing(
-                self.connect(mode='rw', isolation_level='immediate')) as db:
+        with self.connect(mode='rw', isolation_level='immediate') as db:
             db.update("pragma foreign_keys = off")
             with db:
                 from_version = db.meta('version')

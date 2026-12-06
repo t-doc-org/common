@@ -39,7 +39,7 @@ def add_commands(parser):
 def cmd_backup(opts):
     st = store.Store(config=opts.cfg.sub('store'), aio=opts.aio)
     if opts.destination is None: opts.destination = cli.backup_path(st)
-    with contextlib.closing(st.connect(mode='ro')) as db, db:
+    with st.connect(mode='ro') as db, db:
         opts.stdout.write(f"Backing up to: {opts.destination}\n")
         st.backup(db, opts.destination)
 
@@ -52,7 +52,7 @@ def cmd_create(opts):
 
 def cmd_upgrade(opts):
     st = store.Store(config=opts.cfg.sub('store'), aio=opts.aio)
-    with contextlib.closing(st.connect(mode='rw')) as db:
+    with st.connect(mode='rw') as db:
         with db: version, latest = st.version(db)
         if version == latest:
             opts.stdout.write(

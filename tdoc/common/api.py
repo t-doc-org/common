@@ -828,7 +828,7 @@ class DbObservable(DynObservable):
             conn = contextlib.nullcontext()
             if self._affinity is True:
                 async with util.in_thread():
-                    conn = contextlib.closing(store.connect(mode='ro'))
+                    conn = store.connect(mode='ro')
             with context.tags.add(f'obs:{self.name}'), conn as pdb:
                 async with store.waker(self.wake_keys(), self._limit) as waker:
                     while True:
