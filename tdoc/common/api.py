@@ -430,7 +430,8 @@ class EventsApi:
     def __init__(self, api, config):
         self.api = api
         self.config = config
-        self.exec = None
+        self.exec = self.odb = None
+        self.db_affinity = config.get('observable_db_affinity', 'none')
         self.lock = threading.Lock()
         self.observables = {}
         self.watchers = {}
@@ -441,9 +442,14 @@ class EventsApi:
         yield from http.endpoints(self)
 
     def __enter__(self):
+        self.on_exit = contextlib.ExitStack()
         if (size := self.config.get('thread_pool', 0)) > 0:
-            self.exec = futures.ThreadPoolExecutor(max_workers=size,
-                                                   thread_name_prefix='events')
+            self.exec = self.on_exit.enter_context(
+                futures.ThreadPoolExecutor(max_workers=size,
+                                           thread_name_prefix='events'))
+        if self.db_affinity == 'single' and size == 1:
+            self.odb = self.on_exit.enter_context(
+                self.api.store.connect(mode='ro'))
         return self
 
     def __exit__(self, typ, value, tb):
@@ -451,7 +457,7 @@ class EventsApi:
             self._stop_watchers = True
             watchers = list(self.watchers.values())
         for w in watchers: w.stop()
-        if (e := self.exec) is not None: e.shutdown()
+        self.on_exit.close()
 
     def add_observable(self, obs):
         with self.lock:
@@ -807,10 +813,8 @@ def limit_interval(interval, burst=1):
 class DbObservable(DynObservable):
     def __init__(self, key, req, events, data=None, limit=None):
         super().__init__(key, req, events, data)
-        affinity = events.config.get('observable_db_affinity', 'none')
-        self._affinity = True if affinity == 'isolated' \
-                         else self.key if affinity == 'instance' \
-                         else self.name.encode() if affinity == 'type' \
+        self._affinity = self.key if (a := events.db_affinity) == 'instance' \
+                         else self.name.encode() if a == 'type' \
                          else None
         self._limit = limit if limit is not None else limit_interval(1, burst=4)
         self._stopping = False
@@ -831,7 +835,10 @@ class DbObservable(DynObservable):
     def wake_keys(self): return None
 
     async def _connect(self):
-        if self._affinity is not True: return contextlib.nullcontext()
+        if (db := self.events.odb) is not None:
+            return contextlib.nullcontext(db)
+        if self.events.db_affinity != 'isolated':
+            return contextlib.nullcontext()
         async with util.in_thread(self.events.exec):
             return self.events.api.store.connect(mode='ro')
 
