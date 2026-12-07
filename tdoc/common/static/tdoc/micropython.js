@@ -92,6 +92,7 @@ export class MicroPython {
         if (this.claim || !this.serial) return;
         if (!force && this.serial.claimed) return;
         ({promise: this.pAbort, reject: this.abort} = Promise.withResolvers());
+        this.pAbort.catch(e => undefined);  // Prevent logging
         this.claim = await this.serial.claim(
             this.options.open, (...args) => this.onRead(...args),
             (...args) => this.onRelease(...args));
@@ -100,7 +101,7 @@ export class MicroPython {
 
     onRelease(reason) {
         delete this.claim;
-        if (this.abort) this.abort();
+        if (this.abort) this.abort(new Error("Connection lost"));
         this._onRelease(reason);
     }
 
