@@ -502,7 +502,10 @@ def current_task():
 
 
 class in_thread:
-    __slots__ = ('_aexit',)
+    __slots__ = ('_exec', '_aexit')
+
+    def __init__(self, exec=None):
+        self._exec = exec
 
     @types.coroutine
     def __aenter__(self):
@@ -525,7 +528,7 @@ class in_thread:
             raise RuntimeError("No current task")
         try:
             fut = loop.run_in_executor(
-                None, functools.partial(ctx.run, run, task.get_coro()))
+                self._exec, functools.partial(ctx.run, run, task.get_coro()))
         finally:
             task = None  # Avoid cycles
         next(fut.__await__())  # Start run() in the executor thread

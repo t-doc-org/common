@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import collections
+from concurrent import futures
 import contextlib
 import contextvars
 import functools
@@ -107,13 +108,14 @@ class Api:
                                 base_path=f'{base_path}/auth')
 
     def __enter__(self):
-        self.metrics_stop = metrics.collect(self.set_metrics)
+        self.on_exit = contextlib.ExitStack()
+        self.on_exit.enter_context(self.events)
+        self.on_exit.callback(metrics.collect(self.set_metrics))
         return self
 
     def __exit__(self, typ, value, tb):
         _log.debug("Api: stopping")
-        self.events.stop()
-        self.metrics_stop()
+        self.on_exit.close()
         _log.debug("Api: done")
 
     def set_metrics(self, metrics):
@@ -428,6 +430,7 @@ class EventsApi:
     def __init__(self, api, config):
         self.api = api
         self.config = config
+        self.exec = None
         self.lock = threading.Lock()
         self.observables = {}
         self.watchers = {}
@@ -437,11 +440,18 @@ class EventsApi:
     def endpoints(self, disp):
         yield from http.endpoints(self)
 
-    def stop(self):
+    def __enter__(self):
+        if (size := self.config.get('thread_pool', 0)) > 0:
+            self.exec = futures.ThreadPoolExecutor(max_workers=size,
+                                                   thread_name_prefix='events')
+        return self
+
+    def __exit__(self, typ, value, tb):
         with self.lock:
             self._stop_watchers = True
             watchers = list(self.watchers.values())
         for w in watchers: w.stop()
+        if (e := self.exec) is not None: e.shutdown()
 
     def add_observable(self, obs):
         with self.lock:
@@ -822,10 +832,11 @@ class DbObservable(DynObservable):
 
     async def _connect(self):
         if self._affinity is not True: return contextlib.nullcontext()
-        async with util.in_thread():
+        async with util.in_thread(self.events.exec):
             return self.events.api.store.connect(mode='ro')
 
     async def poll(self):
+        token = context.ctx.set(f'obs:{self.key.hex()}')
         _log.debug("Begin: %(name)s", event='obs:begin', name=self.name)
         try:
             store = self.events.api.store
@@ -835,7 +846,7 @@ class DbObservable(DynObservable):
                     while True:
                         queried, until = False, None
                         try:
-                            async with util.in_thread():
+                            async with util.in_thread(self.events.exec):
                                 with (pdb or store.read(self._affinity)) as db:
                                     data, until = self.query(db)
                             queried = True
@@ -851,6 +862,7 @@ class DbObservable(DynObservable):
             with self.lock: self._stopping = True
             self.remove()
             _log.debug("End: %(name)s", event='obs:end', name=self.name)
+            context.ctx.reset(token)
 
     def query(self, db):
         raise NotImplementedError()
