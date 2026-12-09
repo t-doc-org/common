@@ -61,8 +61,8 @@ const {elmt, on, qs} = core;
 core.TdocElement.extend('tdoc-exec', {
   ready(el) {
     if (!el.classList.contains('extend-inspect')) return;
-    const btn = qs(el, '.tdoc-exec-controls').appendChild(
-      elmt`<button class="fa-magnifying-glass tdoc"></button>`);
+    const btn = el.runner.addControl(
+      200, elmt`<button class="fa-magnifying-glass tdoc"></button>`);
     on(btn).click(() => alert(`The editor content is:\n\n${el.runner.text}`));
   },
 });
@@ -90,8 +90,8 @@ The following example adds a button to {rst:dir}`exec` blocks having the class
 const core = await tdoc.import('tdoc/core.js');
 const {elmt, on, qs} = core;
 for await (const el of core.qsaReady(document, `tdoc-exec.enum-inspect`)) {
-  const btn = qs(el, '.tdoc-exec-controls').appendChild(
-    elmt`<button class="fa-magnifying-glass tdoc"></button>`);
+  const btn = el.runner.addControl(
+    200, elmt`<button class="fa-magnifying-glass tdoc"></button>`);
   on(btn).click(() => alert(`The editor content is:\n\n${el.runner.text}`));
 }
 </script>
