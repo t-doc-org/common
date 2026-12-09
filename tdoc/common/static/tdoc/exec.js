@@ -87,22 +87,34 @@ export class Runner {
         runners[cls.name] = cls;
     }
 
-    // Initialize the runner.
+    // Initialize the runner class.
     static async init(config) {}
 
     constructor(node) {
         this.node = node;
+        fixLineNos(node);
         this.pre = qs(this.node, 'pre');
+        this.controls = this.node.appendChild(
+            elmt`<div class="tdoc-exec-controls"></div>`);
+        this.view = this.addEditor();
     }
 
     async init() {
-        fixLineNos(this.node);
-        this.view = this.addEditor();
-        const controls = elmt`<div class="tdoc-exec-controls"></div>`;
-        this.addControls(controls);
-        if (controls.children.length > 0) this.node.appendChild(controls);
         await this.constructor.ready;
         this.onReady();
+    }
+
+    // Add an element to the controls bar.
+    addControl(order, el) {
+        el.tdocOrder = order;
+        for (const c of this.controls.children) {
+            if (c.tdocOrder > order) {
+                c.before(el);
+                return el;
+            }
+        }
+        this.controls.appendChild(el);
+        return el;
     }
 
     attr(name) { return this.node.getAttribute(name); }
@@ -138,7 +150,6 @@ export class Runner {
     addEditor() {
         this.origText = cm.state.Text.of(
             this.pre.textContent.trimEnd().split(/\r\n?|\n/));
-        const runner = this;
         const config = {
             extensions: [],
             readOnly: !this.editable,
@@ -156,7 +167,7 @@ export class Runner {
 
         // Set up the editor store.
         if (this.editor) {
-            this.editorStatus = elmt`<i></i>`;
+            this.editorStatus = this.addControl(400, elmt`<i></i>`);
             const cfg = {
                 id: this.editor, initial: this.origText,
                 onStatus: (status, msg) => {
@@ -177,9 +188,9 @@ export class Runner {
         const reset = this.reset;
         if (reset === 'show' ||
                 (reset === 'auto' && !this.origText.eq(cm.state.Text.empty))) {
-            const btn = this.resetEditor = elmt`\
+            const btn = this.resetEditor = this.addControl(200, elmt`\
 <button class="fa-rotate-left tdoc-reset-editor"\
- title="Reset editor content"></button>`;
+ title="Reset editor content"></button>`);
             on(btn).click(() => this.setEditorText(this.origText));
             config.extensions.push(cm.view.EditorView.updateListener.of(u => {
                 if (!u.docChanged) return;
@@ -213,12 +224,6 @@ export class Runner {
             return {changes: {from: 0, to: state.doc.length, insert: text},
                     annotations};
         });
-    }
-
-    // Add controls to the {exec} block.
-    addControls(controls) {
-        if (this.resetEditor) controls.appendChild(this.resetEditor);
-        if (this.editorStatus) controls.appendChild(this.editorStatus);
     }
 
     // Create a "Run" control.

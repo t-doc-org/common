@@ -1235,6 +1235,9 @@ tdoc-exec > div.tdoc-exec-controls {
     flex-direction: column;
     row-gap: 0.3rem;
 }
+tdoc-exec > div.tdoc-exec-controls:empty {
+    display: none;
+}
 @media print {
     tdoc-exec > div.tdoc-exec-controls {
         display: none;

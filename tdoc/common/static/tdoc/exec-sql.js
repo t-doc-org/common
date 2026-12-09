@@ -61,12 +61,12 @@ class SqlRunner extends exec.Runner {
         console.info(`[t-doc] SQLite ${cfg.version.libVersion}`);
     }
 
-    addControls(controls) {
+    constructor(node) {
+        super(node);
         if (this.when.includes('click')) {
-            this.runCtrl = controls.appendChild(this.runControl());
+            this.runCtrl = this.addControl(0, this.runControl());
             this.runCtrl.disabled = true;
         }
-        super.addControls(controls);
     }
 
     onReady() {

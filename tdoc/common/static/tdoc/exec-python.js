@@ -247,20 +247,16 @@ class PythonRunner extends exec.Runner {
         super(node);
         this.output = this.sectionedOutput();
         this.console = this.output.consoleOut('990');
-    }
-
-    get interp() { return interps[this.env]; }
-
-    addControls(controls) {
         if (this.when.includes('click')) {
-            this.runCtrl = controls.appendChild(this.runControl());
+            this.runCtrl = this.addControl(0, this.runControl());
             this.runCtrl.disabled = true;
-            this.stopCtrl = controls.appendChild(this.stopControl());
+            this.stopCtrl = this.addControl(1, this.stopControl());
             this.stopCtrl.disabled = true;
             this.stopCtrl.classList.add('hidden');
         }
-        super.addControls(controls);
     }
+
+    get interp() { return interps[this.env]; }
 
     get editorExtensions() {
         return [cm.view.keymap.of([

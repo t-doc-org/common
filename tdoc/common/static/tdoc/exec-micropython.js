@@ -17,15 +17,11 @@ class MicroPythonRunner extends exec.Runner {
         this.console = this.output.consoleOut('990');
         this.mp = new mp.MicroPython((...args) => this.console.write(...args),
                                      (...args) => this.onRelease(...args));
-    }
-
-    addControls(controls) {
         if (this.when.includes('click')) {
-            this.runCtrl = controls.appendChild(this.runControl());
-            controls.appendChild(this.toolsControl());
+            this.runCtrl = this.addControl(0, this.runControl());
+            this.addControl(300, this.toolsControl());
             this.input = this.inputControl(data => this.mp.send(data + '\r\n'));
         }
-        super.addControls(controls);
     }
 
     toolsControl() {
@@ -40,7 +36,7 @@ class MicroPythonRunner extends exec.Runner {
                                      () => this.connect()));
         ul.appendChild(this.menuItem(
             'power-off', 'Hard reset', ' if-connected disabled',
-            () => this.reset()));
+            () => this.resetBoard()));
         ul.appendChild(this.menuItem(
             'file-arrow-down', html`Read <code>main.py</code>`,
             ' if-connected disabled', () => this.readMain()));
@@ -183,7 +179,7 @@ class MicroPythonRunner extends exec.Runner {
         await super.doStop();
     }
 
-    async reset() {
+    async resetBoard() {
         await this.rawRepl(async () => {
             await this.mp.exec(`import machine; machine.reset()`, true);
         });

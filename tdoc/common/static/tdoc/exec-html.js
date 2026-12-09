@@ -15,13 +15,9 @@ class HtmlRunner extends exec.Runner {
         super(node);
         this.output = this.sectionedOutput();
         this.out = this.output.consoleOut('990');
-    }
-
-    addControls(controls) {
         if (this.when.includes('click')) {
-            this.runCtrl = controls.appendChild(this.runControl());
+            this.runCtrl = this.addControl(0, this.runControl());
         }
-        super.addControls(controls);
     }
 
     async run(run_id) {

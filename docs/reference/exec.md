@@ -340,16 +340,13 @@ registration.
 ```
 
 ```{js:method} init()
-Perform per-runner initialization. This method is called on each
+Perform per-runner instance initialization. This method is called on each
 {js:class}`Runner` instance, just after object construction.
 ```
 
-```{js:method} addControls(controls)
-Add execution controls to the blocks. This method is called during rendering of
-the directive, and allows subclasses to add language-specific controls.
-
-:arg !HTMLDivElement controls: The `<div>`{l=html} element containing the
-controls.
+```{js:method} addControl(order, el)
+Add an element to the controls bar on the right of the editor. The elements are
+ordered by increasing `order` value.
 ```
 
 ```{js:method} onReady()
