@@ -78,3 +78,10 @@ platforms (e.g. Windows vs. Linux). The following characters are problematic:
 non-whitespace and non-reserved
 [printable ASCII](https://en.wikipedia.org/wiki/ASCII#Printable_character_table)
 characters.
+
+### `exec-reset`
+
+This fix indicates that some {rst:dir}`exec` directives use the `:reset:`
+option. The option has no effect anymore and will be removed soon.
+
+**Action:** Remove the `:reset:` option from the listed locations.
