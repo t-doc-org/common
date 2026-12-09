@@ -19,46 +19,24 @@ class MicroPythonRunner extends exec.Runner {
                                      (...args) => this.onRelease(...args));
         if (this.when.includes('click')) {
             this.runCtrl = this.addControl(0, this.runControl());
-            this.addControl(300, this.toolsControl());
+            this.addMenuItem(1, 0, 'Connect', {icon: 'plug'},
+                             () => this.connect());
+            this.addMenuItem(1, 0, 'Hard reset',
+                             {icon: 'power-off', cls: 'if-connected disabled'},
+                             () => this.reset());
+            this.addMenuItem(1, 0, html`Read <code>main.py</code>`,
+                             {icon: 'file-arrow-down',
+                              cls: 'if-connected disabled'},
+                             () => this.readMain());
+            this.addMenuItem(1, 0, html`Write to <code>main.py</code>`,
+                             {icon: 'file-arrow-up',
+                              cls: 'if-connected disabled'},
+                             () => this.writeMain());
+            this.addMenuItem(1, 0, html`Remove <code>main.py</code>`,
+                             {icon: 'trash', cls: ' if-connected disabled'},
+                             () => this.removeMain());
             this.input = this.inputControl(data => this.mp.send(data + '\r\n'));
         }
-    }
-
-    toolsControl() {
-        const ctrl = elmt`
-<div class="dropstart">\
-<button class="tdoc fa-screwdriver-wrench" title="Tools"\
- data-bs-toggle="dropdown" data-bs-offset="-7,4"></button>\
-<ul class="dropdown-menu"></ul>\
-</div>`;
-        const ul = qs(ctrl, 'ul');
-        ul.appendChild(this.menuItem('plug', 'Connect', '',
-                                     () => this.connect()));
-        ul.appendChild(this.menuItem(
-            'power-off', 'Hard reset', ' if-connected disabled',
-            () => this.resetBoard()));
-        ul.appendChild(this.menuItem(
-            'file-arrow-down', html`Read <code>main.py</code>`,
-            ' if-connected disabled', () => this.readMain()));
-        ul.appendChild(this.menuItem(
-            'file-arrow-up', html`Write to <code>main.py</code>`,
-            ' if-connected disabled', () => this.writeMain()));
-        ul.appendChild(this.menuItem(
-            'trash', html`Remove <code>main.py</code>`,
-            ' if-connected disabled', () => this.removeMain()));
-        return ctrl;
-    }
-
-    menuItem(icon, label, cls, onClick) {
-        const li = elmt`\
-<li><a class="dropdown-item${cls}">\
-<span class="btn__icon-container tdoc fa-${icon}"></span>\
-<span class="btn__text-container"></span>\
-</a></li>`;
-        if (typeof label === 'string') label = core.text(label);
-        qs(li, '.btn__text-container').appendChild(label);
-        on(qs(li, 'a')).click(onClick);
-        return li;
     }
 
     inputControl(onSend) {
@@ -179,7 +157,7 @@ class MicroPythonRunner extends exec.Runner {
         await super.doStop();
     }
 
-    async resetBoard() {
+    async reset() {
         await this.rawRepl(async () => {
             await this.mp.exec(`import machine; machine.reset()`, true);
         });

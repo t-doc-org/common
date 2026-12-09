@@ -50,7 +50,6 @@ The following example adds a button to {rst:dir}`exec` blocks having the class
 ```{exec} html
 :class: extend-inspect
 :editor:
-:reset: hide
 :output-style: max-height: 6rem;
 <p>This is a paragraph.</p>
 <p>This is another paragraph.</p>
@@ -82,7 +81,6 @@ The following example adds a button to {rst:dir}`exec` blocks having the class
 ```{exec} html
 :class: enum-inspect
 :editor:
-:reset: hide
 :output-style: max-height: 6rem;
 <p>This is a paragraph.</p>
 <p>This is another paragraph.</p>

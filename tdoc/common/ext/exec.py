@@ -9,6 +9,7 @@ from docutils.parsers.rst import directives
 from sphinx.directives import code
 from sphinx.util import display, docutils, logging, osutil
 
+from . import fixes
 from .. import ext, util
 
 _log = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ class Exec(docutils.SphinxDirective):
         'include': directives.unchanged_required,
         'name': directives.unchanged,
         'output-style': directives.unchanged,
+        # TODO(1.3): Remove :reset:
         'reset': lambda c: directives.choice(c, ('show', 'hide', 'auto')),
         'style': directives.unchanged,
         'then': ext.opt_words,
@@ -79,7 +81,8 @@ class Exec(docutils.SphinxDirective):
         ext.parse_editor_options(self.options, node)
         node['env'] = self.options.get('env', '').strip()
         if v := self.options.get('output-style'): node['output-style'] = v
-        if (v := self.options.get('reset')) and v != 'hide': node['reset'] = v
+        if self.options.get('reset') is not None:
+            fixes.add(self.env, 'exec-reset', location=node)
         node['runner'] = self.arguments[0]
         if v := self.options.get('style'): node['style'] = v
         if v := self.options.get('then'): node['then'] = v
@@ -201,7 +204,6 @@ def visit_exec(self, node):
             linenos='' if linenos else None,
             name=node.get('cname'),
             output_style=node.get('output-style'),
-            reset=node.get('reset'),
             runner=node['runner'],
             then=' '.join(node.get('then', ())) or None,
             when=' '.join(sorted(node['when'])) or None)))

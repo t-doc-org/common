@@ -170,8 +170,8 @@
 - Moved the environment name from the {rst:dir}`exec` argument list to an
   {rst:dir}`:env: <exec:env>` option, so that it can be set for whole pages with the
   {rst:dir}`defaults` directive.
-- Changed the default for {rst:dir}`{exec} :reset: <exec:reset>` to `hide`. The
-  button is too dangerous to be this close to the "Run" button in general.
+- Changed the default for `{exec} :reset:` to `hide`. The button is too
+  dangerous to be this close to the "Run" button in general.
 - [Full changelog](https://github.com/t-doc-org/common/compare/0.83...0.84)
 
 (release-0-83)=
@@ -348,7 +348,7 @@
 ## 0.64 *(2025-11-30)*
 
 - Improved the rendering of axis tick labels in {rst:dir}`jsxgraph` directives.
-- Added the {rst:dir}`{exec} :reset: <exec:reset>` option.
+- Added the `{exec} :reset:` option.
 - Added login functionality based on
   [OpenID Connect](https://openid.net/developers/how-connect-works/).
 - [Full changelog](https://github.com/t-doc-org/common/compare/0.63...0.64)

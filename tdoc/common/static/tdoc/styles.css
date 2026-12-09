@@ -804,7 +804,7 @@ div.literal-block-wrapper div.code-block-caption {
 div.literal-block-wrapper div.highlight {
     border-radius: 0;
 }
-div.literal-block-wrapper div.highlight :is(pre, div.cm-editor) {
+div.literal-block-wrapper div.highlight pre {
     border: none;
     border-radius: 0;
 }
@@ -859,6 +859,7 @@ button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]):is([class^=fa-],
     width: 1.8rem;
     height: 1.8rem;
     display: inline-flex;
+    padding: 1px;
     justify-content: center;
     align-items: center;
 }
@@ -1202,6 +1203,8 @@ html[data-theme=dark] div.cm-editor {
 }
 .tdoc-editor-status.push {
     --fa: '\f2f1';  /* rotate */
+}
+.tdoc-editor-status.push::before {
     animation: spin 4s linear infinite;
 }
 .tdoc-editor-status.saved {
@@ -1246,7 +1249,11 @@ tdoc-exec > div.tdoc-exec-controls:empty {
 div.literal-block-wrapper > tdoc-exec {
     margin: 0;
 }
-div.literal-block-wrapper > tdoc-exec:has(.tdoc-exec-controls)
+div.literal-block-wrapper > tdoc-exec div.cm-editor {
+    border: none;
+    border-radius: 0;
+}
+div.literal-block-wrapper > tdoc-exec:has(.tdoc-exec-controls:not(:empty))
         :is(pre, div.cm-editor) {
     border-right: 1px solid var(--pst-color-border);
 }
@@ -1278,12 +1285,6 @@ tdoc-exec div.cm-editor {
 }
 tdoc-exec div.cm-editor.read-only {
     background-color: var(--pst-color-surface);
-}
-div.literal-block-wrapper > tdoc-exec div.cm-editor {
-    border-top: none;
-    border-bottom: none;
-    border-left: none;
-    border-radius: 0;
 }
 .tdoc-exec-coords {
     position: absolute;

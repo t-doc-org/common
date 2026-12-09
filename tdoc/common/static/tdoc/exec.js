@@ -117,6 +117,54 @@ export class Runner {
         return el;
     }
 
+    // Add a menu item to the menu.
+    addMenuItem(group, order, label, {icon, cls}, onClick) {
+        if (this.menu == null) {
+            const menuCtrl = this.addControl(300, elmt`
+<div class="dropstart">\
+<button class="tdoc fa-bars" title="Menu"\
+ data-bs-toggle="dropdown" data-bs-offset="-7,4"></button>\
+<ul class="dropdown-menu"></ul>\
+</div>`);
+            this.menu = qs(menuCtrl, 'ul');
+        }
+        order += group * 1000;
+        const li = elmt`\
+<li><a class="dropdown-item${cls ? ` ${cls}` : ''}">\
+<span class="btn__icon-container tdoc${icon ? ` fa-${icon}` : ''}"></span>\
+<span class="btn__text-container"></span>\
+</a></li>`;
+        li.tdocOrder = order;
+        if (typeof label === 'string') label = core.text(label);
+        qs(li, '.btn__text-container').appendChild(label);
+        on(qs(li, 'a')).click(onClick);
+        for (const c of this.menu.children) {
+            if (order < c.tdocOrder) {
+                c.before(li);
+                const cg = Math.floor(c.tdocOrder / 1000);
+                if (group != cg && qs(c, '.dropdown-divider') == null) {
+                    c.before(this.menuSeparator(cg));
+                }
+                return li.firstChild;
+            }
+        }
+        const lc = this.menu.lastChild;
+        if (lc != null) {
+            const lcg = Math.floor(lc.tdocOrder / 1000);
+            if (group != lcg && qs(lc, '.dropdown-divider') == null) {
+                this.menu.appendChild(this.menuSeparator(group));
+            }
+        }
+        this.menu.appendChild(li);
+        return li.firstChild;
+    }
+
+    menuSeparator(group) {
+        const hr = elmt`<li><hr class="dropdown-divider"></li>`;
+        hr.tdocOrder = group * 1000;
+        return hr;
+    }
+
     attr(name) { return this.node.getAttribute(name); }
 
     // Attribute accessors.
@@ -132,7 +180,6 @@ export class Runner {
     get env() { return this.attr('env'); }
     get linenos() { return this.attr('linenos'); }
     get outputStyle() { return this.attr('output-style'); }
-    get reset() { return this.attr('reset'); }
     get then() { return this.attr('then'); }
 
     get when() {
@@ -182,27 +229,30 @@ export class Runner {
             } else {
                 config.extensions.push(editor.localStore(cfg));
             }
-        }
+            if (!this.origText.eq(cm.state.Text.empty)) {
+                this.resetEditor = this.addMenuItem(
+                    2, 0, 'Reset editor', {icon: 'rotate-left'}, () => {
+                        if (confirm(`\
+Are you sure you want to reset the editor to its initial content?
 
-        // Set up the reset button.
-        const reset = this.reset;
-        if (reset === 'show' ||
-                (reset === 'auto' && !this.origText.eq(cm.state.Text.empty))) {
-            const btn = this.resetEditor = this.addControl(200, elmt`\
-<button class="fa-rotate-left tdoc-reset-editor"\
- title="Reset editor content"></button>`);
-            on(btn).click(() => this.setEditorText(this.origText));
-            config.extensions.push(cm.view.EditorView.updateListener.of(u => {
-                if (!u.docChanged) return;
-                btn.disabled = u.state.doc.eq(this.origText);
-            }));
+You can undo the reset as long as the page hasn't been reloaded.`)) {
+                            this.setEditorText(this.origText);
+                        }
+                    });
+                config.extensions.push(cm.view.EditorView.updateListener.of(u => {
+                    if (!u.docChanged) return;
+                    this.resetEditor.classList.toggle(
+                        'disabled', u.state.doc.eq(this.origText));
+                }));
+            }
         }
 
         // Create the editor.
         config.extensions.push(...this.editorExtensions);
         const view = editor.create(config);
         if (this.resetEditor) {
-            this.resetEditor.disabled = view.state.doc.eq(this.origText);
+            this.resetEditor.classList.toggle(
+                'disabled', view.state.doc.eq(this.origText));
         }
         return view;
     }

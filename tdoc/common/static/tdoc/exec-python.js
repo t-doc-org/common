@@ -250,7 +250,7 @@ class PythonRunner extends exec.Runner {
         if (this.when.includes('click')) {
             this.runCtrl = this.addControl(0, this.runControl());
             this.runCtrl.disabled = true;
-            this.stopCtrl = this.addControl(1, this.stopControl());
+            this.stopCtrl = this.addControl(0, this.stopControl());
             this.stopCtrl.disabled = true;
             this.stopCtrl.classList.add('hidden');
         }

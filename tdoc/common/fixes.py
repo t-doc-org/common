@@ -36,6 +36,12 @@ Use only non-whitespace and non-reserved \
 printable ASCII</a> characters in file names.""",
         level='warning',
     ),
+    'exec-reset': dict(
+        title="""\
+The <code>{exec} :reset:</code> option has no effect anymore and will be \
+removed.""",
+        level='warning',
+    ),
 
     # For testing.
     'test': dict(
