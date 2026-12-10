@@ -16,7 +16,7 @@ import prometheus_client as pc
 from websockets import exceptions, frames, protocol
 from websockets.asyncio import server
 
-from . import context, http, logs, util, wsgi
+from . import context, http, logs, metrics, util, wsgi
 
 _log = logs.logger(__name__)
 _wlog = logs.logger('websockets')
@@ -30,8 +30,7 @@ websocket_active_connections = pc.Gauge(
 websocket_rpc_duration = pc.Histogram(
     subsystem='websocket', name='rpc_duration', unit='seconds',
     labelnames=('endpoint', 'kind', 'status'),
-    buckets=[0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5,
-             1.0, 2.0, 5.0, 10.0],
+    buckets=metrics.buckets(schema=0, min=0.001, max=10.0),
     documentation="The duration of websocket RPCs.")
 websocket_active_rpcs = pc.Gauge(
     subsystem='websocket', name='active_rpcs',

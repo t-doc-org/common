@@ -1,9 +1,18 @@
 # Copyright 2026 Remy Blank <remy@c-space.org>
 # SPDX-License-Identifier: MIT
 
+import math
 import threading
 
 from prometheus_client import core as pcc, registry as pcr
+
+
+def buckets(*, schema, min, max):
+    # schema should be in [-4, +8].
+    res = math.ldexp(1, -schema)
+    i_min = math.floor(math.log2(min) / res)
+    i_max = math.ceil(math.log2(max) / res)
+    return [2 ** (i * res) for i in range(int(i_min), i_max + 1)]
 
 
 class Collector(pcr.Collector):

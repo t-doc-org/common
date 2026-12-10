@@ -14,15 +14,14 @@ from wsgiref import util as wsgiutil
 
 import prometheus_client as pc
 
-from . import context, http, logs, util
+from . import context, http, logs, metrics, util
 
 _log = logs.logger(__name__)
 
 http_request_duration = pc.Histogram(
     subsystem='http', name='request_duration', unit='seconds',
     labelnames=('method', 'endpoint', 'status'),
-    buckets=[0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5,
-             1.0, 2.0, 5.0, 10.0],
+    buckets=metrics.buckets(schema=0, min=0.001, max=10.0),
     documentation="The duration of HTTP requests.")
 http_active_requests = pc.Gauge(
     subsystem='http', name='active_requests',
