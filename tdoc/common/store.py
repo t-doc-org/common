@@ -608,6 +608,13 @@ class Polls(database.ConnNamespace):
 
 
 class Editors(database.ConnNamespace):
+    # Text versioning:
+    #  - Version 0 is the initial text of the editor.
+    #  - Version N has N changes applied on top of the initial text.
+    #  - Change N mutates version N-1 to N. Changes are numbered from 1 to N.
+    #  - The version in editor_histories is the version when all changes of the
+    #    row have been applied.
+
     @staticmethod
     def instance_key(origin, editor, instance):
         return f'editor:{origin}:{editor}:{instance}'
@@ -616,40 +623,50 @@ class Editors(database.ConnNamespace):
         return self.row("""
             select version from editor_instances
             where (origin, editor, instance) = (?, ?, ?)
-        """, (origin, editor, instance), default=(-1,))[0] + 1
+        """, (origin, editor, instance), default=(0,))[0]
 
     def text(self, origin, editor, instance):
         version, text = self.row("""
             select version, text from editor_instances
             where (origin, editor, instance) = (?, ?, ?)
-        """, (origin, editor, instance), default=(-1, None))
-        return version + 1, json.loads(text) if text is not None else None
+        """, (origin, editor, instance), default=(0, None))
+        return version, json.loads(text) if text is not None else None
 
-    def history(self, origin, editor, instance, version):
+    def pull(self, origin, editor, instance, version):
         with self.cursor() as cur:
-            iid = cur.row("""
-                select id from editor_instances
-                where (origin, editor, instance) = (?, ?, ?)
-            """, (origin, editor, instance), default=(None,))[0]
-            if iid is None: return []
-            updates, wv = [], version - 1
+            if version == 0:
+                iid, initial_version, initial_text = cur.row("""
+                    select id, initial_version, initial_text
+                    from editor_instances
+                    where (origin, editor, instance) = (?, ?, ?)
+                """, (origin, editor, instance), default=(None, None, None))
+                if initial_version != 0: initial_text = None
+            else:
+                iid = cur.row("""
+                    select id from editor_instances
+                    where (origin, editor, instance) = (?, ?, ?)
+                """, (origin, editor, instance), default=(None,))[0]
+                initial_text = None
+            if iid is None: return None, []
+            updates, wv = [], version
             for v, c, us in cur.query("""
                         select version, client, updates from editor_histories
-                        where instance = ? and version >= ?
+                        where instance = ? and version > ?
                         order by version
                     """, (iid, version)):
                 us = json.loads(us)
-                if not updates and (lu := v - version + 1) < len(us):
-                    us = us[:lu]
-                updates.append((c, us))
+                if not updates and (lu := v - version) < len(us):
+                    us = us[-lu:]  # Cut exceeding updates from head
                 wv += len(us)
                 if v != wv:
                     raise database.Error(
                         f"Inconsistent editor history entry at version {v}")
-        return updates
+                updates.append((c, us))
+        if initial_text is not None: initial_text = json.loads(initial_text)
+        return initial_text, updates
 
-    def add_updates(self, origin, editor, instance, version, client, updates,
-                    text, user):
+    def push(self, origin, editor, instance, version, client, updates,
+             text, user, initial_text):
         if len(editor) > max_id_len: raise database.Error("Invalid editor ID")
         if len(client) > max_id_len: raise database.Error("Invalid client ID")
         if not isinstance(updates, list):
@@ -659,19 +676,27 @@ class Editors(database.ConnNamespace):
             iid, v = cur.row("""
                 select id, version from editor_instances
                 where (origin, editor, instance) = (?, ?, ?)
-            """, (origin, editor, instance), default=(None, -1))
-            if version != (want := v + 1):
-                if version > want:
+            """, (origin, editor, instance), default=(None, 0))
+            if version != v:
+                if version > v:
                     raise database.Error(
-                        f"Editor update version too large: {version} > {want}")
+                        f"Editor update version too large: {version} > {v}")
                 return False
-            version += len(updates) - 1
+            version += len(updates)
             if iid is None:
+                initial_version = 0
+                if initial_text is None:  # TODO(1.4): Turn this into an error
+                    # The initial text wasn't provided (old client); use the
+                    # current text as the initial one.
+                    initial_version = version
+                    initial_text = text
                 cur.update("""
                     insert into editor_instances
-                        (origin, editor, instance, version, text)
-                    values (?, ?, ?, ?, ?)
-                """, (origin, editor, instance, version, util.to_json(text)))
+                        (origin, editor, instance, version, text,
+                         initial_version, initial_text)
+                    values (?, ?, ?, ?, ?, ?, ?)
+                """, (origin, editor, instance, version, util.to_json(text),
+                      initial_version, util.to_json(initial_text)))
                 iid = cur.lastrowid
             else:
                 cur.update("""
@@ -680,10 +705,10 @@ class Editors(database.ConnNamespace):
                 """, (version, util.to_json(text), iid))
             cur.update("""
                 insert into editor_histories
-                    (instance, version, client, updates, time, user)
-                values (?, ?, ?, ?, ?, ?)
-            """, (iid, version, client, util.to_json(updates), time.time_ns(),
-                  user))
+                    (instance, version, client, updates, count, time, user)
+                values (?, ?, ?, ?, ?, ?, ?)
+            """, (iid, version, client, util.to_json(updates), len(updates),
+                  time.time_ns(), user))
         self.notify(self.instance_key(origin, editor, instance))
         return True
 
@@ -1040,3 +1065,61 @@ class Store(database.Database):
                 foreign key (user) references users (id)
             ) strict, without rowid
         """)
+
+    def version_11(self, cur, local, now):
+        # Add the "initial_version" and "initial_text" columns to the
+        # editor_instances table, setting them to the current version and text.
+        # Renumber versions from [0..N-1] to [1..N].
+        cur.create("""
+            create table editor_instances_ (
+                id integer primary key,
+                origin text not null,
+                editor text not null,
+                instance text not null,
+                version integer not null,
+                text text not null,
+                initial_version integer not null,
+                initial_text text not null
+            ) strict
+        """)
+        cur.update("""
+            insert into editor_instances_
+                (id, origin, editor, instance, version, text,
+                 initial_version, initial_text)
+            select id, origin, editor, instance, version + 1, text,
+                   version + 1, text
+            from editor_instances
+        """)
+        cur.update("drop index editor_instances_oei")
+        cur.update("drop table editor_instances")
+        cur.update("alter table editor_instances_ rename to editor_instances")
+        cur.create("""
+            create unique index editor_instances_oei
+            on editor_instances (origin, editor, instance)
+        """)
+
+        # Add the "count" column to the editor_histories table. Renumber
+        # versions from [0..N-1] to [1..N].
+        cur.create("""
+            create table editor_histories_ (
+                instance integer not null,
+                version integer not null,
+                client text not null,
+                updates text not null,
+                count integer not null,
+                time integer not null,
+                user integer,
+                primary key (instance, version),
+                foreign key (instance) references editor_instances (id),
+                foreign key (user) references users (id)
+            ) strict, without rowid
+        """)
+        cur.update("""
+            insert into editor_histories_
+                (instance, version, client, updates, count, time, user)
+            select instance, version + 1, client, updates,
+                   json_array_length(updates), time, user
+            from editor_histories
+        """)
+        cur.update("drop table editor_histories")
+        cur.update("alter table editor_histories_ rename to editor_histories")

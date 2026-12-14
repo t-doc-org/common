@@ -19,9 +19,9 @@ class MicroPythonRunner extends exec.Runner {
                                      (...args) => this.onRelease(...args));
         if (this.when.includes('click')) {
             this.runCtrl = this.addControl(0, this.runControl());
-            this.addMenuItem(1, 0, 'Connect', {icon: 'plug'},
+            this.addMenuItem(1, 0, "Connect", {icon: 'plug'},
                              () => this.connect());
-            this.addMenuItem(1, 0, 'Hard reset',
+            this.addMenuItem(1, 0, "Hard reset",
                              {icon: 'power-off', cls: 'if-connected disabled'},
                              () => this.reset());
             this.addMenuItem(1, 0, html`Read <code>main.py</code>`,

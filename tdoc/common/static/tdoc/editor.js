@@ -28,7 +28,6 @@ document.addEventListener('themechange', e => {
 const defaultExtensions = [
     cm.autocomplete.autocompletion({defaultKeymap: false}),
     cm.autocomplete.closeBrackets(),
-    cm.commands.history(),
     cm.language.bracketMatching(),
     cm.language.indentOnInput(),
     cm.language.indentUnit.of('  '),
@@ -67,9 +66,10 @@ const readOnly = [
     cm.state.EditorState.readOnly.of(true),
     cm.view.EditorView.editorAttributes.of({class: 'read-only'}),
 ];
-const highlightActiveLine = [
+const editable = [
     cm.view.highlightActiveLine(),
     cm.view.highlightActiveLineGutter(),
+    cm.commands.history({minDepth: 1000}),
 ];
 const lineNos = [
     cm.language.foldGutter(),
@@ -81,7 +81,7 @@ export function create(config) {
     if (!config.extensions) config.extensions = [];
     config.extensions.push(
         theme.of(currentTheme()),
-        config.readOnly ? readOnly : highlightActiveLine,
+        config.readOnly ? readOnly : editable,
         config.lineNos ? lineNos : [],
         config.style ?
             cm.view.EditorView.editorAttributes.of({style: config.style}) : [],
@@ -265,9 +265,6 @@ class CollabStore extends Store {
             e => { this.status('error', e.toString()); });
         this.saved();
 
-        // TODO: Fix inconsistency if two clients have different origText and
-        // the store has no text (version = 0)
-
         // Start the remote watcher.
         let remoteVersion = version;
         this.watch = new api.Watch(
@@ -350,13 +347,21 @@ class CollabStore extends Store {
     }
 
     async pull() {
-        const {updates} = await api.editor({
-            pull: this.config.id,
-            version: cm.collab.getSyncedVersion(this.view.state),
-        });
+        const version = cm.collab.getSyncedVersion(this.view.state);
+        const resp = await api.editor({pull: this.config.id, version});
         if (this._stop) return;
+        if (version === 0 && resp.initial_text != null) {
+            const initial = cm.state.Text.of(resp.initial_text);
+            if (!initial.eq(this.config.initial)) {
+                this.view.dispatch(this.readOnly(true));
+                this._stop = true;  // We can't recover from this
+                throw new Error(`\
+Initial editor content mismatch.
+Please copy the current editor content, reload the page and merge manually.`);
+            }
+        }
         const up = [];
-        for (const [c, us] of updates) {
+        for (const [c, us] of resp.updates) {
             for (const u of us) {
                 up.push({clientID: c, changes: cm.state.ChangeSet.fromJSON(u)});
             }
@@ -366,11 +371,14 @@ class CollabStore extends Store {
 
     async push() {
         const st = this.view.state;
+        const version = cm.collab.getSyncedVersion(st);
         const {success} = await api.editor({
-            push: this.config.id, version: cm.collab.getSyncedVersion(st),
-            client: cm.collab.getClientID(st),
+            push: this.config.id, version, client: cm.collab.getClientID(st),
             updates: cm.collab.sendableUpdates(st).map(u => u.changes.toJSON()),
             text: st.doc.toJSON(),
+            ...version === 0 ? {
+                initial_text: this.config.initial.toJSON(),
+            } : undefined,
         });
         return success;
     }
