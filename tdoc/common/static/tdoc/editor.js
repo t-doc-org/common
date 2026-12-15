@@ -447,29 +447,28 @@ export async function historyView(view, store, config) {
     const {initial_version, history} = await store.history();
     const last_version = initial_version + history.length;
     let version = last_version;
-    const description = v => {
-        if (v === 0) return "(initial content)";
-        if (v === initial_version) return "(first stored version)";
-        const entry = history[version - 1 - initial_version];
-        const time = core.localIsoDateTime(new Date(entry.t));
-        const pending = entry.p ? ", unsaved" : "";
-        return `(${time}${pending})`;
-    };
-    // TODO: Make the button smaller, without border and at top-right
-    // TODO: Adjust font to be less like main body text
     const panel = cm.view.showPanel.of(view => {
+        const description = v => {
+            if (v === 0) return "(initial content)";
+            if (v === initial_version) return "(first stored version)";
+            const entry = history[version - 1 - initial_version];
+            const time = core.localIsoDateTime(new Date(entry.t));
+            const pending = entry.p ? ", unsaved" : "";
+            return `(${time}${pending})`;
+        };
         const dom = elmt`\
-<div class="history"><div>\
+<div class="history"><button name="close" aria-label="close">&times;</button>\
+<div>\
 <label>Version \
 <input class="tdoc-version-num" type="number" min="${initial_version}"\
 max="${last_version}" value="${version}"> \
 <span class="description">${description(version)}</span></label>\
 <span class="fill"></span>\
-<button class="fa-xmark tdoc-close" title="Close"></button>\
 </div><div>\
 <input class="tdoc-version fill" type="range" min="${initial_version}"\
 max="${last_version}" value="${version}">\
 </div></div>`;
+        on(dom).keydown(e => { cm.view.runScopeHandlers(view, e, 'history'); });
         const versionSlider = qs(dom, '.tdoc-version');
         const versionNum = qs(dom, '.tdoc-version-num');
         const desc = qs(dom, '.description');
@@ -492,55 +491,62 @@ max="${last_version}" value="${version}">\
                 const st = view.state;
                 view.dispatch(st.update({changes}));
                 desc.textContent = description(version);
+                const fn = config.onVersion;
+                if (fn != null) fn(version);
             }
         };
         const page = Math.floor((last_version - initial_version + 9) / 10);
         on(versionSlider).input(toVersion).change(toVersion).keydown(e => {
             switch (e.key) {
-            case 'Escape': view.destroy(); break;
             case 'ArrowUp':
-                e.preventDefault();
                 toVersion(version - 1);
+                e.preventDefault();
                 break;
             case 'ArrowDown':
-                e.preventDefault();
                 toVersion(version + 1);
+                e.preventDefault();
                 break;
             case 'PageUp':
-                e.preventDefault();
                 toVersion(Math.max(initial_version, version - page));
+                e.preventDefault();
                 break;
             case 'PageDown':
-                e.preventDefault();
                 toVersion(Math.min(last_version, version + page));
+                e.preventDefault();
                 break;
             }
         });
         on(versionNum).input(toVersion).change(toVersion).keydown(e => {
             switch (e.key) {
-            case 'Escape': view.destroy(); break;
             case 'PageUp':
-                e.preventDefault();
                 toVersion(Math.max(initial_version, version - page));
+                e.preventDefault();
                 break;
             case 'PageDown':
-                e.preventDefault();
                 toVersion(Math.min(last_version, version + page));
+                e.preventDefault();
                 break;
             }
         });
-        on(qs(dom, '.tdoc-close')).click(close).keydown(e => {
-            if (e.key === 'Escape') view.destroy();
-        });
+        on(qs(dom, 'button[name=close]')).click(e => { view.destroy(); });
+        const cv = core.clamp(config.version ?? version,
+                              initial_version, last_version);
+        if (cv !== version) queueMicrotask(() => toVersion(cv));
         return {
             dom, top: true,
-            mount() { versionSlider.focus(); }
+            mount() { versionSlider.focus(); },
         };
     });
-    // TODO: Close on Esc in editor
     return create({
         ...config,
-        extensions: [...config.extensions, panel],
+        extensions: [
+            ...config.extensions,
+            panel,
+            cm.view.keymap.of([{
+                key: "Escape", scope: 'editor history', preventDefault: true,
+                run: v => v.destroy(),
+            }]),
+        ],
         readOnly: true,
         doc: state.doc,
     });

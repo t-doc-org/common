@@ -8,6 +8,9 @@ export const dec = new TextDecoder();
 // The dataset of the <html> tag.
 export const htmlData = document.documentElement.dataset;
 
+// Clamp a value to a range.
+export function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
 const onHandler = {
     get(obj, prop, recv) {
         return (handler, opts) => {

@@ -1203,10 +1203,11 @@ html[data-theme=dark] div.cm-editor {
     background-color: var(--pst-color-surface);
 }
 div.cm-editor div.cm-panel.history {
-    padding: 0.5rem;
+    padding: 4px 6px 0.3rem;
     display: flex;
     flex-direction: column;
     row-gap: 0.3rem;
+    font-size: 80%;
 }
 div.cm-editor div.cm-panel.history > div {
     display: flex;
@@ -1215,6 +1216,16 @@ div.cm-editor div.cm-panel.history > div {
 }
 div.cm-editor div.cm-panel.history > div > .fill {
     flex: 1;
+}
+div.cm-editor div.cm-panel.history [name=close] {
+    position: absolute;
+    top: 0;
+    right: 4px;
+    margin: 0;
+    border: none;
+    padding: 0;
+    background-color: inherit;
+    font: inherit;
 }
 .tdoc-editor-status {
     height: 1.8rem;

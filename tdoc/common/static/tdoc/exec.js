@@ -233,8 +233,12 @@ export class Runner {
             if (this.editorConfig?.store === 'cloud'
                     && api.auth.name !== undefined) {
                 this.store = editor.collabStore(cfg);
-                config.extensions.push(this.store);
-                // TODO: Add Ctrl+Shift+H to trigger the history view
+                config.extensions.push(
+                    this.store,
+                    cm.view.keymap.of([{
+                        key: "Ctrl-Shift-h", preventDefault: true,
+                        run: v => this.showHistoryView(),
+                    }]));
                 this.addMenuItem(
                     2, 0, "View edit history", {icon: 'clock-rotate-left'},
                     () => this.showHistoryView());
@@ -295,6 +299,8 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         const config = {
             ...this.baseEditorConfig(),
             parent: qs(this.node, 'div.highlight'),
+            version: this.historyVersion,
+            onVersion: v => { this.historyVersion = v; },
         };
         config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
