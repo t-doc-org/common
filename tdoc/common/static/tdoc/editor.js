@@ -408,7 +408,7 @@ export async function historyView(view, store, config) {
     const state = view.state;
     store = view.plugin(store);
     let {version, updates} = store.state(state);
-    // TODO: Make a copy of updates
+    updates = updates.slice();
     // TODO: Fetch history in the background, with disabled controls
     let initial_version, doc;
     const history = await api.server_stream(
@@ -424,13 +424,18 @@ export async function historyView(view, store, config) {
                 }
                 for (const u of resp.u) {
                     const c = cm.state.ChangeSet.fromJSON(u);
-                    const i = c.invert(doc);
-                    us.push({t: resp.t, c, i});
+                    us.push({t: resp.t, c, i: c.invert(doc)});
                     doc = c.apply(doc);
                 }
             }
             return us;
         });
+    for (const u of updates) {
+        const c = u.changes;
+        history.push({t: 0, c, i: c.invert(doc)});
+        doc = c.apply(doc);
+    }
+    version += updates.length;
     const wantLen = version - initial_version;
     if (history.length !== wantLen) {
         throw new Error(`\
@@ -441,7 +446,6 @@ Unexpected editor history length: got ${history.length}, want ${wantLen}`);
             `Text derived from history differs from editor content`);
     }
     const last_version = initial_version + history.length;
-    // TODO: Append updates
     const changeTime = v => {
         if (v === initial_version) return "";
         const t = history[version - 1 - initial_version].t;
