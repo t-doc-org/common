@@ -78,7 +78,7 @@ export class ExecElement extends core.TdocElement {
 customElements.define('tdoc-exec', ExecElement);
 
 // A base class for {exec} block handlers.
-export class Runner {
+export class Runner extends EventTarget {
     static next_run_id = 0;
 
     // Register a runner class.
@@ -91,6 +91,7 @@ export class Runner {
     static async init(config) {}
 
     constructor(node) {
+        super();
         this.node = node;
         fixLineNos(node);
         this.pre = qs(this.node, 'pre');
@@ -118,7 +119,7 @@ export class Runner {
     }
 
     // Add a menu item to the menu.
-    addMenuItem(group, order, label, {icon, cls}, onClick) {
+    menuItem(group, order, label, {icon, cls}, onClick) {
         if (this.menu == null) {
             const menuCtrl = this.addControl(300, elmt`
 <div class="dropstart">\
@@ -127,6 +128,9 @@ export class Runner {
 <ul class="dropdown-menu"></ul>\
 </div>`);
             this.menu = qs(menuCtrl, 'ul');
+            on(menuCtrl)['show.bs.dropdown'](e => {
+                this.dispatchEvent(new CustomEvent('menuShow'));
+            });
         }
         order += group * 1000;
         const li = elmt`\
@@ -163,6 +167,11 @@ export class Runner {
         const hr = elmt`<li><hr class="dropdown-divider"></li>`;
         hr.tdocOrder = group * 1000;
         return hr;
+    }
+
+    menuEnable(item, enable) {
+        if (item == null) return;
+        item.classList.toggle('disabled', !enable);
     }
 
     attr(name) { return this.node.getAttribute(name); }
@@ -239,14 +248,17 @@ export class Runner {
                         key: "Ctrl-Shift-h", preventDefault: true,
                         run: v => this.showHistoryView(),
                     }]));
-                this.addMenuItem(
+                const veh = this.menuItem(
                     2, 0, "View edit history", {icon: 'clock-rotate-left'},
                     () => this.showHistoryView());
+                on(this).menuShow(e => {
+                    this.menuEnable(veh, this.historyView == null);
+                });
             } else {
                 config.extensions.push(editor.localStore(cfg));
             }
             if (!this.origText.eq(cm.state.Text.empty)) {
-                this.resetEditor = this.addMenuItem(
+                const re = this.menuItem(
                     2, 0, "Reset editor", {icon: 'trash'},
                     () => {
                         if (confirm(`\
@@ -256,23 +268,15 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
                             this.setEditorText(this.origText);
                         }
                     });
-                config.extensions.push(
-                    cm.view.EditorView.updateListener.of(u => {
-                        if (!u.docChanged) return;
-                        this.resetEditor.classList.toggle(
-                            'disabled', u.state.doc.eq(this.origText));
-                    }));
+                on(this).menuShow(e => {
+                    this.menuEnable(re, !this.view.state.doc.eq(this.origText));
+                });
             }
         }
 
         // Create the editor.
         config.extensions.push(...this.editorExtensions);
-        const view = editor.create(config);
-        if (this.resetEditor) {
-            this.resetEditor.classList.toggle(
-                'disabled', view.state.doc.eq(this.origText));
-        }
-        return view;
+        return editor.create(config);
     }
 
     get editorExtensions() { return []; }
@@ -310,13 +314,11 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         };
         config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
-            // TODO: Re-enable "View edit history" menu item on close
             // The editor view DOM element is still hidden here, because the
             // history view DOM element is removed after this handler is called.
             queueMicrotask(() => { this.view.focus(); });
         }));
         this.historyView = await editor.historyView(this.view, config);
-        // TODO: Disable "View edit history" menu item
     }
 
     // Create a "Run" control.

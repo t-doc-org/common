@@ -19,22 +19,22 @@ class MicroPythonRunner extends exec.Runner {
                                      (...args) => this.onRelease(...args));
         if (this.when.includes('click')) {
             this.runCtrl = this.addControl(0, this.runControl());
-            this.addMenuItem(1, 0, "Connect", {icon: 'plug'},
-                             () => this.connect());
-            this.addMenuItem(1, 0, "Hard reset",
-                             {icon: 'power-off', cls: 'if-connected disabled'},
-                             () => this.reset());
-            this.addMenuItem(1, 0, html`Read <code>main.py</code>`,
-                             {icon: 'file-arrow-down',
-                              cls: 'if-connected disabled'},
-                             () => this.readMain());
-            this.addMenuItem(1, 0, html`Write to <code>main.py</code>`,
-                             {icon: 'file-arrow-up',
-                              cls: 'if-connected disabled'},
-                             () => this.writeMain());
-            this.addMenuItem(1, 0, html`Remove <code>main.py</code>`,
-                             {icon: 'trash', cls: ' if-connected disabled'},
-                             () => this.removeMain());
+            this.menuItem(1, 0, "Connect", {icon: 'plug'},
+                          () => this.connect());
+            this.menuItem(1, 0, "Hard reset",
+                          {icon: 'power-off', cls: 'if-connected disabled'},
+                          () => this.reset());
+            this.menuItem(1, 0, html`Read <code>main.py</code>`,
+                          {icon: 'file-arrow-down',
+                           cls: 'if-connected disabled'},
+                          () => this.readMain());
+            this.menuItem(1, 0, html`Write to <code>main.py</code>`,
+                          {icon: 'file-arrow-up',
+                           cls: 'if-connected disabled'},
+                          () => this.writeMain());
+            this.menuItem(1, 0, html`Remove <code>main.py</code>`,
+                          {icon: 'trash', cls: ' if-connected disabled'},
+                          () => this.removeMain());
             this.input = this.inputControl(data => this.mp.send(data + '\r\n'));
         }
     }
