@@ -59,8 +59,8 @@ function removeToken() {
 ${_hasToken}=; ${domainAttr}max-age=0; path=/; samesite=Strict; secure`;
 }
 
-async function httpCall(path, opts) {
-    return await core.fetchJson(`${url}${path}`, {
+export function http(path, opts) {
+    return core.fetchJson(`${url}${path}`, {
         credentials: 'include',
         ...opts,
         headers: {
@@ -374,7 +374,7 @@ class Channel {
         });
     }
 
-    async call(opts, req) {
+    async unary(opts, req) {
         return await this.stream(opts, async rpc => {
             rpc.send(req, true);
             let res;
@@ -414,16 +414,11 @@ const chan = new Channel();
 on(window).freeze(() => { chan.close(); });
 on(window).pagehide(ev => { chan.close(); });
 
-export function stream(...args) { return chan.server_stream(...args); }
+export function stream(...args) { return chan.stream(...args); }
 export function server_stream(...args) { return chan.server_stream(...args); }
 
-// TODO: Migrate to this and replace call()
-export function call2(opts, ...args) {
-    return chan.call({timeout: 15000, ...opts}, ...args);
-}
-
-export async function call(path, req = {}) {
-    return await chan.call({path, timeout: 15000}, req);
+export function unary(opts, ...args) {
+    return chan.unary({timeout: 15000, ...opts}, ...args);
 }
 
 class Auth extends EventTarget {
@@ -458,7 +453,7 @@ class Auth extends EventTarget {
             const done = (async () => {
                 let user = this.user.get();
                 try {
-                    user = await call(`/user`);
+                    user = await unary({path: `/user`}, {});
                 } catch (e) {
                     if (!user) user = {name: "(Unknown user)"};
                 }
@@ -528,27 +523,27 @@ class Auth extends EventTarget {
     }
 
     async token(token) {
-        return await httpCall('/auth/token', {token});
+        return await http('/auth/token', {token});
     }
 
     async info() {
-        return await call('/auth/info');
+        return await unary({path: '/auth/info'}, {});
     }
 
     async update(req) {
-        return await call('/auth/update', req);
+        return await unary({path: '/auth/update'}, req);
     }
 
     async login(issuer) {
         const cnonce = await core.randomId(33);
-        const resp = await call('/auth/login',
-                                {issuer, href: location.href, cnonce});
+        const resp = await unary({path: '/auth/login'},
+                                 {issuer, href: location.href, cnonce});
         this.state.update(v => { v.cnonce = cnonce; });
         return resp.redirect;
     }
 
     async logout() {
-        try { await httpCall('/auth/logout'); } catch (e) {}
+        try { await http('/auth/logout'); } catch (e) {}
         removeToken();
         this.user.set(undefined);
     }
@@ -608,7 +603,7 @@ Log in</button>\
         try {
             [info, rauth] = await Promise.all([
                 this.info(),
-                call(`/repo`, {info: true}),
+                unary({path: `/repo`}, {info: true}),
             ]);
         } catch (e) {
             info = {issuers: [], logins: []};
@@ -716,7 +711,7 @@ You will need to set the new password in your Mercurial configuration.`)) {
                 return;
             }
             await core.toModalMessage(el, async () => {
-                const resp = await call(`/repo`, {reset: true});
+                const resp = await unary({path: `/repo`}, {reset: true});
                 user.textContent = resp.user;
                 pass.textContent = resp.password;
                 rauth.prefix = '';
@@ -765,7 +760,7 @@ tdoc.settings = () => auth.showSettingsModal();
     const interval = 60 * 60 * 1000;
     for (;;) {
         try {
-            const resp = await call('/config');
+            const resp = await unary({path: '/config'}, {});
             configStore.set(resp);
             // Reload the page if the current reload value differs from the
             // cached one, and the session doesn't override them.
@@ -780,23 +775,6 @@ tdoc.settings = () => auth.showSettingsModal();
         await core.sleep(interval * (1 - 0.4 * Math.random()));
     }
 })();  // BG
-
-// Expose API calls.
-export async function editor(req) {
-    return await call('/editor', req);
-}
-
-export async function poll(req) {
-    return await call('/poll', req);
-}
-
-export async function solutions(show) {
-    return await call('/solutions', {page: core.page.path, show});
-}
-
-export async function terminate(rc = 0) {
-    return await httpCall('/terminate', {req: {rc}});
-}
 
 export class Watch {
     static lastId = 0;
@@ -873,7 +851,7 @@ class EventsApi {
     }
 
     async watch() {
-        await chan.stream({path: '/events/watch'}, async rpc => {
+        await stream({path: '/events/watch'}, async rpc => {
             const req = {};
             if (this.watches.size > 0) {
                 const add = req.add = [];

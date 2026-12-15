@@ -78,36 +78,38 @@ class Poll {
                                : "Show solutions (Ctrl+click to show all)");
     }
 
+    poll(req) { return api.unary({path: '/poll'}, req); }
+
     async onOpen(e) {
         if (!this.open) {
             const ps = e.ctrlKey ? polls : [this];
-            await api.poll({open: ps.map(p => ({
+            await this.poll({open: ps.map(p => ({
                 id: p.id, mode: p.mode, answers: p.answers.length,
                 exp: p.closeAfter,
             }))});
         } else {
-            await api.poll({close: this.ids(e.ctrlKey)});
+            await this.poll({close: this.ids(e.ctrlKey)});
         }
     }
 
     async onResults(e) {
-        await api.poll({results: this.ids(e.ctrlKey), value: !this.results});
+        await this.poll({results: this.ids(e.ctrlKey), value: !this.results});
     }
 
     async onSolutions(e) {
-        await api.poll({solutions: this.ids(e.ctrlKey),
+        await this.poll({solutions: this.ids(e.ctrlKey),
                         value: !this.solutions});
     }
 
     async onClear(e) {
-        await api.poll({clear: this.ids(e.ctrlKey)});
+        await this.poll({clear: this.ids(e.ctrlKey)});
     }
 
     async onVote(tr) {
         if (!this.open) return;
         const answer = this.answers.indexOf(tr);
         if (answer < 0) return;
-        await api.poll({id: this.id, answer,
+        await this.poll({id: this.id, answer,
                         vote: !tr.classList.contains('selected')});
     }
 

@@ -331,8 +331,10 @@ class CollabStore extends Store {
         }
     }
 
+    editor(req) { return api.unary({path: '/editor'}, req); }
+
     async init() {
-        const {version, text} = await api.editor({init: this.config.id});
+        const {version, text} = await this.editor({init: this.config.id});
         const trs = new Transactions(this.view.state);
         // This needs to be a separate transaction, otherwise the change is
         // reported to the collab plugin.
@@ -348,7 +350,7 @@ class CollabStore extends Store {
 
     async pull() {
         const version = cm.collab.getSyncedVersion(this.view.state);
-        const resp = await api.editor({pull: this.config.id, version});
+        const resp = await this.editor({pull: this.config.id, version});
         if (this._stop) return;
         if (version === 0 && resp.initial_text != null) {
             const initial = cm.state.Text.of(resp.initial_text);
@@ -372,7 +374,7 @@ Please copy the current editor content, reload the page and merge manually.`);
     async push() {
         const st = this.view.state;
         const version = cm.collab.getSyncedVersion(st);
-        const {success} = await api.editor({
+        const {success} = await this.editor({
             push: this.config.id, version, client: cm.collab.getClientID(st),
             updates: cm.collab.sendableUpdates(st).map(u => u.changes.toJSON()),
             text: st.doc.toJSON(),

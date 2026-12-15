@@ -50,7 +50,9 @@ tdoc.toggleSolutions = () => {
     const show = (core.htmlData.tdocSolutionsState ?? 'hide') === 'hide' ?
                  'show' : 'hide';
     if (core.htmlData.tdocSolutions === 'dynamic') {
-        if (core.htmlData.tdocSolutionsCtrl !== undefined) api.solutions(show);
+        if (core.htmlData.tdocSolutionsCtrl != null) {
+            api.unary({path: '/solutions'}, {page: core.page.path, show}); // BG
+        }
     } else {
         core.htmlData.tdocSolutionsState = show;
         updateSolutionsTooltip();

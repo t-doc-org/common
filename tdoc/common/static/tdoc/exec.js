@@ -234,6 +234,7 @@ export class Runner {
                     && api.auth.name !== undefined) {
                 this.store = editor.collabStore(cfg);
                 config.extensions.push(this.store);
+                // TODO: Add Ctrl+Shift+H to trigger the history view
                 this.addMenuItem(
                     2, 0, "View edit history", {icon: 'clock-rotate-left'},
                     () => this.showHistoryView());
