@@ -125,6 +125,16 @@ export function onDestroy(fn) {
     return cm.view.ViewPlugin.define((v, a) => ({destroy: fn}));
 }
 
+// Returns a new configuration facet.
+function configFacet() {
+    return cm.state.Facet.define({
+        combine(configs) { return cm.state.combineConfig(configs, {}); },
+    });
+}
+
+// A Facet holding the configuration for a Store.
+const storeConfig = configFacet();
+
 // A base class for an editor backend store.
 class Store {
     static instances = new Map();
@@ -134,13 +144,9 @@ class Store {
         return [this.ro.of(readOnly)];
     }
 
-    static define(config) {
-        // TODO: Don't subclass, and provide the config via a Facet or
-        // StateField, then get the store plugin from the view in historyView
+    static define() {
         const cls = this;
-        return cm.view.ViewPlugin.fromClass(class extends cls {
-            static config = config;
-        }, {
+        return cm.view.ViewPlugin.fromClass(cls, {
             eventObservers: {
                 blur() { this.storer.flush(); },
             },
@@ -148,7 +154,7 @@ class Store {
         });
     }
 
-    get config() { return this.constructor.config; }
+    get config() { return this.view.state.facet(storeConfig); }
 
     constructor(view) {
         this.view = view;
@@ -199,6 +205,7 @@ on(window).beforeunload(() => {
 // A backend store using localStorage.
 class LocalStore extends Store {
     static prefix = 'tdoc:editor:';
+    static extension = this.define();
 
     constructor(view) {
         super(view);
@@ -220,7 +227,9 @@ class LocalStore extends Store {
     }
 }
 
-export function localStore(config) { return LocalStore.define(config); }
+export function localStore(config) {
+    return [storeConfig.of(config), LocalStore];
+}
 
 // Update the text of editors when their stored content changes.
 on(window).storage(e => {
@@ -237,6 +246,7 @@ const backoffCfg = {min: 1000, max: 10000};
 // A collaborative backend store using the API.
 class CollabStore extends Store {
     static collab = new cm.state.Compartment();
+    static extension = this.define();
 
     static extensions(plugin) {
         return [super.extensions(plugin), this.collab.of([])];
@@ -438,11 +448,13 @@ Unexpected editor history length: got ${history.length}, want ${wantLen}`);
     }
 }
 
-export function collabStore(config) { return CollabStore.define(config); }
+export function collabStore(config) {
+    return [storeConfig.of(config), CollabStore];
+}
 
-export async function historyView(view, store, config) {
-    const state = view.state;
-    store = view.plugin(store);
+export async function historyView(view, config) {
+    const doc = view.state.doc;
+    const store = view.plugin(CollabStore.extension);
     // TODO: Fetch history in the background, with disabled controls
     const {initial_version, history} = await store.history();
     const last_version = initial_version + history.length;
@@ -488,11 +500,10 @@ max="${last_version}" value="${version}">\
                 changes = changes == null ? c : changes.compose(c);
             }
             if (changes != null) {
-                const st = view.state;
-                view.dispatch(st.update({changes}));
+                view.dispatch(view.state.update({changes}));
                 desc.textContent = description(version);
                 const fn = config.onVersion;
-                if (fn != null) fn(version);
+                if (fn != null) fn(version, version == last_version);
             }
         };
         const page = Math.floor((last_version - initial_version + 9) / 10);
@@ -532,13 +543,10 @@ max="${last_version}" value="${version}">\
         const cv = core.clamp(config.version ?? version,
                               initial_version, last_version);
         if (cv !== version) queueMicrotask(() => toVersion(cv));
-        return {
-            dom, top: true,
-            mount() { versionSlider.focus(); },
-        };
+        return {dom, top: true, mount() { versionSlider.focus(); }};
     });
     return create({
-        ...config,
+        ...config, readOnly: true, doc,
         extensions: [
             ...config.extensions,
             panel,
@@ -547,7 +555,5 @@ max="${last_version}" value="${version}">\
                 run: v => v.destroy(),
             }]),
         ],
-        readOnly: true,
-        doc: state.doc,
     });
 }

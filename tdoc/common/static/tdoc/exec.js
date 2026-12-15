@@ -300,7 +300,13 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
             ...this.baseEditorConfig(),
             parent: qs(this.node, 'div.highlight'),
             version: this.historyVersion,
-            onVersion: v => { this.historyVersion = v; },
+            onVersion: (v, last) => {
+                if (last) {
+                    delete this.historyVersion;
+                } else {
+                    this.historyVersion = v;
+                }
+            },
         };
         config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
@@ -309,8 +315,7 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
             // history view DOM element is removed after this handler is called.
             queueMicrotask(() => { this.view.focus(); });
         }));
-        this.historyView = await editor.historyView(this.view, this.store,
-                                                    config);
+        this.historyView = await editor.historyView(this.view, config);
         // TODO: Disable "View edit history" menu item
     }
 
