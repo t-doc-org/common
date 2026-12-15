@@ -418,8 +418,10 @@ Please copy the current editor content, reload the page and merge manually.`);
                 const us = [];
                 for await (const resp of rpc.resps) {
                     if (doc == null) {
-                        initial_version = resp.initial_version
-                        doc = cm.state.Text.of(resp.initial_text);
+                        initial_version = resp.initial_version ?? 0;
+                        doc = resp.initial_text != null ?
+                              cm.state.Text.of(resp.initial_text) :
+                              this.config.initial;
                         continue;
                     }
                     for (const u of resp.u) {
