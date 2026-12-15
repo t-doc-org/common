@@ -382,6 +382,13 @@ Please copy the current editor content, reload the page and merge manually.`);
         });
         return success;
     }
+
+    state(state) {
+        return {
+            version: cm.collab.getSyncedVersion(state),
+            updates: cm.collab.sendableUpdates(state),
+        };
+    }
 }
 
 export function collabStore(config) { return CollabStore.define(config); }

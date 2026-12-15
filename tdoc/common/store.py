@@ -712,6 +712,37 @@ class Editors(database.ConnNamespace):
         self.notify(self.instance_key(origin, editor, instance))
         return True
 
+    def history(self, origin, editor, instance, version):
+        with self.cursor() as cur:
+            iid, initial_version, initial_text = cur.row("""
+                select id, initial_version, initial_text from editor_instances
+                where (origin, editor, instance) = (?, ?, ?)
+            """, (origin, editor, instance), default=(None, None, None))
+            if iid is None: return None, None, []
+            # TODO: Fix version handling
+            updates, wv = [], None
+            for v, t, us in cur.query("""
+                        select version, time, updates from editor_histories
+                        where instance = ?
+                            and version > ? and version - count + 1 <= ?
+                        order by version
+                    """, (iid, initial_version, version)):
+                us = json.loads(us)
+                if wv is None:
+                    wv = v
+                    if (lu := v - initial_version) < len(us):
+                        us = us[-lu:]  # Cut exceeding updates from head
+                else:
+                    wv += len(us)
+                    if v != wv:
+                        raise database.Error(
+                            f"Inconsistent editor history entry at version {v}")
+                if v > version:
+                    us = us[:version - v]
+                    v = version
+                updates.append((database.to_datetime(t), us))
+        return initial_version, json.loads(initial_text), updates
+
 
 class Waker:
     def __init__(self, limit):

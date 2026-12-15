@@ -865,7 +865,12 @@ button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]):is([class^=fa-],
 }
 
 /* Input fields */
-input[type=text]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
+:focus-visible {
+    outline-width: 2px;
+}
+input[type=text]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
+input[type=number]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
+textarea:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     padding-block: 1px;
@@ -876,6 +881,9 @@ select:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     padding: 2px;
+}
+input[type=range]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
+    border-radius: 0.25rem;
 }
 
 /* Drawing */
@@ -1177,6 +1185,13 @@ tdoc-poll .tdoc-poll-answers:not(:has(.tdoc-poll-pct:not(:empty)))
 }
 
 /* Editors */
+div.cm-editor {
+    border: 1px solid var(--pst-color-border);
+    border-radius: 0.25rem;
+}
+div.cm-editor.read-only {
+    background-color: var(--pst-color-surface);
+}
 div.cm-editor.cm-focused {
     outline: none;
 }
@@ -1273,18 +1288,37 @@ tdoc-exec div.highlight pre:not(.¶) span.linenos {
     margin-right: 6px;
     padding-right: 3px;
 }
-tdoc-exec div.highlight:has(> .cm-editor) :is(pre, button.copybtn) {
-    display: none;
+tdoc-exec div.highlight:has(> .cm-editor) {
+    overflow: visible;
+}
+tdoc-exec div.highlight > :not(:last-child) {
+    display: none !important;
 }
 tdoc-exec div.cm-editor {
     height: 100%;
     max-height: 80vh;
-    border: 1px solid var(--pst-color-border);
-    border-radius: 0.25rem;
-    overflow: hidden;
 }
-tdoc-exec div.cm-editor.read-only {
+tdoc-exec div.history {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.3rem;
+}
+tdoc-exec div.history > div.controls {
+    border: 1px solid var(--pst-color-border);;
+    border-radius: 0.25rem;
+    padding: 0.5rem;
     background-color: var(--pst-color-surface);
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.3rem;
+}
+tdoc-exec div.history > div.controls > div {
+    display: flex;
+    flex-direction: row;
+    column-gap: 0.3rem;
+}
+tdoc-exec div.history > div.controls > div > .fill {
+    flex: 1;
 }
 .tdoc-exec-coords {
     position: absolute;

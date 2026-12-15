@@ -276,6 +276,21 @@ class Api:
             return {'success': success}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
+    @ws.server_stream('editor/history', require_authn=True, tags='ep:editor')
+    async def ws_editor_history(self, ctx, req):
+        origin = ctx.required_origin
+        instance = f'u:{ctx.user:016x}'
+        editor, version = ctx.args(req, 'editor', 'version')
+        async with util.in_thread():
+            with self.store.read() as db:
+                initial_version, initial_text, updates = db.editors.history(
+                    origin, editor, instance, version)
+        await ctx.send({'initial_version': initial_version,
+                        'initial_text': initial_text})
+        last = len(updates) - 1
+        for i, (dt, us) in enumerate(updates):
+            await ctx.send({'t': dt.timestamp(), 'u': us}, final=i == last)
+
     # TODO(1.3): Remove
     @wsgi.json_endpoint('poll')
     @context.tags.add('ep:poll')
