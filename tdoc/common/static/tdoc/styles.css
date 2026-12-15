@@ -1202,6 +1202,20 @@ div.cm-editor div.cm-scroller {
 html[data-theme=dark] div.cm-editor {
     background-color: var(--pst-color-surface);
 }
+div.cm-editor div.cm-panel.history {
+    padding: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.3rem;
+}
+div.cm-editor div.cm-panel.history > div {
+    display: flex;
+    flex-direction: row;
+    column-gap: 0.3rem;
+}
+div.cm-editor div.cm-panel.history > div > .fill {
+    flex: 1;
+}
 .tdoc-editor-status {
     height: 1.8rem;
     display: inline-flex;
@@ -1297,28 +1311,6 @@ tdoc-exec div.highlight > :not(:last-child) {
 tdoc-exec div.cm-editor {
     height: 100%;
     max-height: 80vh;
-}
-tdoc-exec div.history {
-    display: flex;
-    flex-direction: column;
-    row-gap: 0.3rem;
-}
-tdoc-exec div.history > div.controls {
-    border: 1px solid var(--pst-color-border);;
-    border-radius: 0.25rem;
-    padding: 0.5rem;
-    background-color: var(--pst-color-surface);
-    display: flex;
-    flex-direction: column;
-    row-gap: 0.3rem;
-}
-tdoc-exec div.history > div.controls > div {
-    display: flex;
-    flex-direction: row;
-    column-gap: 0.3rem;
-}
-tdoc-exec div.history > div.controls > div > .fill {
-    flex: 1;
 }
 .tdoc-exec-coords {
     position: absolute;

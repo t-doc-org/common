@@ -292,141 +292,16 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
 
     async showHistoryView() {
         if (this.historyView != null) return;
-        const state = this.view.state;
-        const store = this.view.plugin(this.store);
-        let {version, updates} = store.state(state);
-        // TODO: Make a copy of updates
-        let initial_version, doc;
-        const history = await api.server_stream(
-            {path: '/editor/history', timeout: 15000},
-            {editor: this.editor, version: version},
-            async rpc => {
-                const us = [];
-                for await (const resp of rpc.resps) {
-                    if (doc == null) {
-                        initial_version = resp.initial_version
-                        doc = cm.state.Text.of(resp.initial_text);
-                        continue;
-                    }
-                    for (const u of resp.u) {
-                        const c = cm.state.ChangeSet.fromJSON(u);
-                        const i = c.invert(doc);
-                        us.push({t: resp.t, c, i});
-                        doc = c.apply(doc);
-                    }
-                }
-                return us;
-            });
-        const wantLen = version - initial_version;
-        if (history.length !== wantLen) {
-            throw new Error(`\
-Unexpected editor history length: got ${history.length}, want ${wantLen}`);
-        }
-        if (!doc.eq(state.doc)) {
-            throw new Error(
-                `Text derived from history differs from editor content`);
-        }
-        const last_version = initial_version + history.length;
-        // TODO: Append updates
-        const changeTime = v => {
-            if (v === initial_version) return "";
-            const t = history[version - 1 - initial_version].t;
-            if (t == null) return "";
-            return core.localIsoDateTime(new Date(t * 1e3));
-        };
-        // TODO: Make the controls an editor panel at the top
-        // TODO: Make the button smaller, without border and at top-right
-        // TODO: Adjust font to be less like main body text
-        // TODO: Handle the absence of of time (e.g. initial version)
-        const div = qs(this.node, 'div.highlight').appendChild(elmt`\
-<div class="history"><div class="controls noprint"><div>\
-<label>Version \
-<input class="tdoc-version-num" type="number" min="${initial_version}"\
- max="${last_version}" value="${version}"> \
-on <span class="tdoc-time">${changeTime(version)}</span></label>\
-<span class="fill"></span>\
-<button class="fa-xmark tdoc-close" title="Close"></button>\
-</div><div>\
-<input class="tdoc-version fill" type="range" min="${initial_version}"\
- max="${last_version}" value="${version}">\
-</div></div></div>`);
         const config = {
             ...this.baseEditorConfig(),
-            readOnly: true,
-            parent: div,
-            doc: state.doc,
+            parent: qs(this.node, 'div.highlight'),
         };
-        config.extensions.push(...this.editorExtensions);
-        this.historyView = editor.create(config);
-        const versionSlider = qs(div, '.tdoc-version');
-        const versionNum = qs(div, '.tdoc-version-num');
-        const time = qs(div, '.tdoc-time');
-        const toVersion = (e, v) => {
-            v ??= +e.target.value;
-            if (v < initial_version || v > last_version) return;
-            versionNum.value = versionSlider.value = v;
-            let changes;
-            while (version < v) {
-                const c = history[version - initial_version].c;
-                changes = changes == null ? c : changes.compose(c);
-                ++version;
-            }
-            while (version > v) {
-                --version;
-                const c = history[version - initial_version].i;
-                changes = changes == null ? c : changes.compose(c);
-            }
-            if (changes != null) {
-                const st = this.historyView.state;
-                this.historyView.dispatch(st.update({changes}));
-                time.textContent = changeTime(version);
-            }
-        };
-        const close = () => {
-            this.historyView.destroy();
+        config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
-            div.remove();
-            // TODO: Re-enable "View edit history" menu item
-        };
-        const page = Math.floor((last_version - initial_version + 9) / 10);
-        on(versionSlider).input(toVersion).change(toVersion).keydown(e => {
-            switch (e.key) {
-            case 'Escape': close(); break;
-            case 'ArrowUp':
-                e.preventDefault();
-                toVersion(undefined, version - 1);
-                break;
-            case 'ArrowDown':
-                e.preventDefault();
-                toVersion(undefined, version + 1);
-                break;
-            case 'PageUp':
-                e.preventDefault();
-                toVersion(undefined, Math.max(initial_version, version - page));
-                break;
-            case 'PageDown':
-                e.preventDefault();
-                toVersion(undefined, Math.min(last_version, version + page));
-                break;
-            }
-        });
-        on(versionNum).input(toVersion).change(toVersion).keydown(e => {
-            switch (e.key) {
-            case 'Escape': close(); break;
-            case 'PageUp':
-                e.preventDefault();
-                toVersion(undefined, Math.max(initial_version, version - page));
-                break;
-            case 'PageDown':
-                e.preventDefault();
-                toVersion(undefined, Math.min(last_version, version + page));
-                break;
-            }
-        });
-        on(qs(div, '.tdoc-close')).click(close).keydown(e => {
-            if (e.key === 'Escape') close();
-        });
-        versionSlider.focus();
+            // TODO: Re-enable "View edit history" menu item on close
+        }));
+        this.historyView = await editor.historyView(this.view, this.store,
+                                                    config);
         // TODO: Disable "View edit history" menu item
     }
 

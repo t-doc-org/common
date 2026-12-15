@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import * as cm from './codemirror.js';
 import * as core from './core.js';
-const {on} = core;
+const {elmt, on, qs} = core;
 
 // React to theme changes and update all editor themes as well.
 const theme = new cm.state.Compartment();
@@ -78,20 +78,22 @@ const lineNos = [
 
 // Create a new editor.
 export function create(config) {
-    if (!config.extensions) config.extensions = [];
-    config.extensions.push(
+    const extensions = [
         theme.of(currentTheme()),
         config.readOnly ? readOnly : editable,
         config.lineNos ? lineNos : [],
         config.style ?
             cm.view.EditorView.editorAttributes.of({style: config.style}) : [],
         defaultExtensions,
-    );
+    ];
     if (config.language) {
         const lang = cm.languages[config.language];
-        if (lang) config.extensions.push(lang());
+        if (lang) extensions.push(lang());
     }
-    return new cm.view.EditorView(config);
+    return new cm.view.EditorView({
+        ...config,
+        extensions: [...config.extensions, ...extensions],
+    });
 }
 
 // Find an editor in or below the given element. Returns null if no editor is
@@ -118,6 +120,11 @@ export class Transactions extends Array {
     }
 }
 
+// A view plugin calling fn() when the view is destroyed.
+export function onDestroy(fn) {
+    return cm.view.ViewPlugin.define((v, a) => ({destroy: fn}));
+}
+
 // A base class for an editor backend store.
 class Store {
     static instances = new Map();
@@ -128,6 +135,8 @@ class Store {
     }
 
     static define(config) {
+        // TODO: Don't subclass, and provide the config via a Facet or
+        // StateField, then get the store plugin from the view in historyView
         const cls = this;
         return cm.view.ViewPlugin.fromClass(class extends cls {
             static config = config;
@@ -394,3 +403,139 @@ Please copy the current editor content, reload the page and merge manually.`);
 }
 
 export function collabStore(config) { return CollabStore.define(config); }
+
+export async function historyView(view, store, config) {
+    const state = view.state;
+    store = view.plugin(store);
+    let {version, updates} = store.state(state);
+    // TODO: Make a copy of updates
+    // TODO: Fetch history in the background, with disabled controls
+    let initial_version, doc;
+    const history = await api.server_stream(
+        {path: '/editor/history', timeout: 15000},
+        {editor: store.config.id, version},
+        async rpc => {
+            const us = [];
+            for await (const resp of rpc.resps) {
+                if (doc == null) {
+                    initial_version = resp.initial_version
+                    doc = cm.state.Text.of(resp.initial_text);
+                    continue;
+                }
+                for (const u of resp.u) {
+                    const c = cm.state.ChangeSet.fromJSON(u);
+                    const i = c.invert(doc);
+                    us.push({t: resp.t, c, i});
+                    doc = c.apply(doc);
+                }
+            }
+            return us;
+        });
+    const wantLen = version - initial_version;
+    if (history.length !== wantLen) {
+        throw new Error(`\
+Unexpected editor history length: got ${history.length}, want ${wantLen}`);
+    }
+    if (!doc.eq(state.doc)) {
+        throw new Error(
+            `Text derived from history differs from editor content`);
+    }
+    const last_version = initial_version + history.length;
+    // TODO: Append updates
+    const changeTime = v => {
+        if (v === initial_version) return "";
+        const t = history[version - 1 - initial_version].t;
+        if (t == null) return "";
+        return core.localIsoDateTime(new Date(t * 1e3));
+    };
+    // TODO: Make the button smaller, without border and at top-right
+    // TODO: Adjust font to be less like main body text
+    // TODO: Handle the absence of of time (e.g. initial version)
+    const panel = cm.view.showPanel.of(view => {
+        const dom = elmt`\
+<div class="history"><div>\
+<label>Version \
+<input class="tdoc-version-num" type="number" min="${initial_version}"\
+max="${last_version}" value="${version}"> \
+on <span class="tdoc-time">${changeTime(version)}</span></label>\
+<span class="fill"></span>\
+<button class="fa-xmark tdoc-close" title="Close"></button>\
+</div><div>\
+<input class="tdoc-version fill" type="range" min="${initial_version}"\
+max="${last_version}" value="${version}">\
+</div></div>`;
+        const versionSlider = qs(dom, '.tdoc-version');
+        const versionNum = qs(dom, '.tdoc-version-num');
+        const time = qs(dom, '.tdoc-time');
+        const toVersion = v => {
+            if (v instanceof Event) v = +v.target.value;
+            if (v < initial_version || v > last_version) return;
+            versionNum.value = versionSlider.value = v;
+            let changes;
+            while (version < v) {
+                const c = history[version - initial_version].c;
+                changes = changes == null ? c : changes.compose(c);
+                ++version;
+            }
+            while (version > v) {
+                --version;
+                const c = history[version - initial_version].i;
+                changes = changes == null ? c : changes.compose(c);
+            }
+            if (changes != null) {
+                const st = view.state;
+                view.dispatch(st.update({changes}));
+                time.textContent = changeTime(version);
+            }
+        };
+        const page = Math.floor((last_version - initial_version + 9) / 10);
+        on(versionSlider).input(toVersion).change(toVersion).keydown(e => {
+            switch (e.key) {
+            case 'Escape': view.destroy(); break;
+            case 'ArrowUp':
+                e.preventDefault();
+                toVersion(version - 1);
+                break;
+            case 'ArrowDown':
+                e.preventDefault();
+                toVersion(version + 1);
+                break;
+            case 'PageUp':
+                e.preventDefault();
+                toVersion(Math.max(initial_version, version - page));
+                break;
+            case 'PageDown':
+                e.preventDefault();
+                toVersion(Math.min(last_version, version + page));
+                break;
+            }
+        });
+        on(versionNum).input(toVersion).change(toVersion).keydown(e => {
+            switch (e.key) {
+            case 'Escape': view.destroy(); break;
+            case 'PageUp':
+                e.preventDefault();
+                toVersion(Math.max(initial_version, version - page));
+                break;
+            case 'PageDown':
+                e.preventDefault();
+                toVersion(Math.min(last_version, version + page));
+                break;
+            }
+        });
+        on(qs(dom, '.tdoc-close')).click(close).keydown(e => {
+            if (e.key === 'Escape') view.destroy();
+        });
+        return {
+            dom, top: true,
+            mount() { versionSlider.focus(); }
+        };
+    });
+    // TODO: Close on Esc in editor
+    return create({
+        ...config,
+        extensions: [...config.extensions, panel],
+        readOnly: true,
+        doc: state.doc,
+    });
+}
