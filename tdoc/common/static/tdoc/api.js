@@ -367,6 +367,13 @@ class Channel {
         }
     }
 
+    async server_stream(opts, req, fn) {
+        return await this.stream(opts, async rpc => {
+            rpc.send(req, true);
+            return await fn(rpc);
+        });
+    }
+
     async call(opts, req) {
         return await this.stream(opts, async rpc => {
             rpc.send(req, true);
@@ -406,6 +413,14 @@ class Channel {
 const chan = new Channel();
 on(window).freeze(() => { chan.close(); });
 on(window).pagehide(ev => { chan.close(); });
+
+export function stream(...args) { return chan.server_stream(...args); }
+export function server_stream(...args) { return chan.server_stream(...args); }
+
+// TODO: Migrate to this and replace call()
+export function call2(opts, ...args) {
+    return chan.call({timeout: 15000, ...opts}, ...args);
+}
 
 export async function call(path, req = {}) {
     return await chan.call({path, timeout: 15000}, req);
@@ -648,7 +663,7 @@ t-doc.password = <span class="pass user-select-all"></span>
 <tr><td class="px-2" colspan="4">No logins</td></tr>`);
         }
         for (const login of info.logins) {
-            const updated = core.localIso(new Date(login.updated * 1e3));
+            const updated = core.localIsoDate(new Date(login.updated * 1e3));
             const row = logins.appendChild(elmt`\
 <tr><td class="px-2">${login.name}</td><td class="px-2 text-nowrap">\
 ${login.issuer}</td><td class="px-2 text-nowrap">${updated}</td>\

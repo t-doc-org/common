@@ -400,8 +400,8 @@ class Handler(http.Handler, type='ws'):
             if isinstance(res := fn(conn), abc.Awaitable): await res
 
 
-def stream_endpoint(name, kind='stream', require_authn=False, tags=None,
-                    log_level=logs.INFO):
+def stream(name, kind='stream', require_authn=False, tags=None,
+           log_level=logs.INFO):
     if isinstance(tags, str): tags = (tags,)
     noctx = contextlib.nullcontext() if not tags else None
     def decorator(fn):
@@ -419,11 +419,30 @@ def stream_endpoint(name, kind='stream', require_authn=False, tags=None,
     return decorator
 
 
-def endpoint(name, kind='unary', require_authn=False, tags=None,
-             log_level=logs.INFO):
+def server_stream(name, kind='server-stream', require_authn=False, tags=None,
+                  log_level=logs.INFO):
     def decorator(fn):
-        @stream_endpoint(name, kind=kind, require_authn=require_authn,
-                         tags=tags, log_level=log_level)
+        @stream(name, kind=kind, require_authn=require_authn, tags=tags,
+                log_level=log_level)
+        @functools.wraps(fn)
+        async def dfn(self, /, rpc):
+            req = await anext(rpc.reqs)
+            async with util.TaskGroup(first_exc=True) as workers:
+                @workers.run
+                async def receiver():
+                    # We expect not further requests.
+                    async for _ in rpc.reqs:
+                        raise Error(Code.FAILED_PRECONDITION)
+                await fn(self, rpc, req)
+        return dfn
+    return decorator
+
+
+def unary(name, kind='unary', require_authn=False, tags=None,
+          log_level=logs.INFO):
+    def decorator(fn):
+        @stream(name, kind=kind, require_authn=require_authn, tags=tags,
+                log_level=log_level)
         @functools.wraps(fn)
         async def dfn(self, /, rpc):
             req = await anext(rpc.reqs)

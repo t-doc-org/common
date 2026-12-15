@@ -192,7 +192,7 @@ class Api:
     def wsgi_health(self, ctx, req):
         return {'auth': ctx.user is not None}
 
-    @ws.endpoint('health')
+    @ws.unary('health')
     async def ws_health(self, ctx, req):
         return {'auth': ctx.user is not None}
 
@@ -246,7 +246,7 @@ class Api:
             return {'success': success}
         raise http.Error(http.BAD_REQUEST)
 
-    @ws.endpoint('editor', require_authn=True, tags='ep:editor')
+    @ws.unary('editor', require_authn=True, tags='ep:editor')
     async def ws_editor(self, ctx, req):
         origin = ctx.required_origin
         instance = f'u:{ctx.user:016x}'
@@ -310,7 +310,7 @@ class Api:
                 db.polls.vote(origin, id, voter, answer, vote)
         return {}
 
-    @ws.endpoint('poll', tags='ep:poll')
+    @ws.unary('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):
         origin = ctx.required_origin
         async with util.in_thread():
@@ -361,7 +361,7 @@ class Api:
             return {'user': f'0x{ctx.user:016x}', 'password': password}
         raise http.Error(http.BAD_REQUEST)
 
-    @ws.endpoint('repo', require_authn=True, tags='ep:repo')
+    @ws.unary('repo', require_authn=True, tags='ep:repo')
     async def ws_repo(self, ctx, req):
         if req.get('info'):
             async with util.in_thread():
@@ -391,7 +391,7 @@ class Api:
             db.solutions.set_show(origin, page, show)
         return {}
 
-    @ws.endpoint('solutions', require_authn=True, tags='ep:solutions')
+    @ws.unary('solutions', require_authn=True, tags='ep:solutions')
     async def ws_solutions(self, ctx, req):
         origin = ctx.required_origin
         page = ctx.arg(req, 'page')
@@ -410,7 +410,7 @@ class Api:
         with self.store.read() as db: info = db.users.info(origin, ctx.user)
         return info
 
-    @ws.endpoint('user', require_authn=True, tags='ep:user')
+    @ws.unary('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
         origin = ctx.required_origin
         async with util.in_thread():
@@ -423,7 +423,7 @@ class Api:
         return self.client_config.get(ctx.local, ctx.version,
                                       ctx.required_origin, ctx.client, ctx.user)
 
-    @ws.endpoint('config')
+    @ws.unary('config')
     async def ws_config(self, ctx, req):
         return self.client_config.get(ctx.local, ctx.version,
                                       ctx.required_origin, ctx.client, ctx.user)
@@ -553,7 +553,7 @@ class EventsApi:
                 failed.append(wid)
         return failed
 
-    @ws.stream_endpoint('watch', kind='stream:long')
+    @ws.stream('watch', kind='stream:long')
     async def ws_watch(self, ctx):
         async with util.TaskGroup(first_exc=True) as workers:
             with AsyncWatcher() as watcher:
@@ -1023,7 +1023,7 @@ class OidcAuthApi:
             logins.sort(key=lambda i: (i['name'], i['issuer']))
         return resp
 
-    @ws.endpoint('info', tags='ep:auth/info')
+    @ws.unary('info', tags='ep:auth/info')
     async def ws_info(self, ctx, req):
         resp = {'issuers': [{'issuer': i, 'label': icfg.get('label', i)}
                             for i, icfg in self.issuers.items()]}
@@ -1065,7 +1065,7 @@ class OidcAuthApi:
                           event='oidc:login:remove')
         return {}
 
-    @ws.endpoint('update', require_authn=True, tags='ep:auth/update')
+    @ws.unary('update', require_authn=True, tags='ep:auth/update')
     async def ws_update(self, ctx, req):
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
@@ -1163,7 +1163,7 @@ class OidcAuthApi:
             db.oidc.create_state(state_id, state)
         return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
-    @ws.endpoint('login', tags='ep:auth/login')
+    @ws.unary('login', tags='ep:auth/login')
     async def ws_login(self, ctx, req):
         token = ctx.token
         redirect_uri = f'{ctx.server_origin}{self.base_path}/redirect'

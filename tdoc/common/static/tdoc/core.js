@@ -510,11 +510,22 @@ export function strToInt(s, radix = 10) {
 }
 
 // Return the date of a Date in local time in ISO format.
-export function localIso(d) {
+export function localIsoDate(d) {
     return `\
 ${d.getFullYear().toString().padStart(4, '0')}\
 -${(d.getMonth() + 1).toString().padStart(2, '0')}\
 -${d.getDate().toString().padStart(2, '0')}`;
+}
+
+// Return the date and time of a Date in local time in ISO format.
+export function localIsoDateTime(d) {
+    return `\
+${d.getFullYear().toString().padStart(4, '0')}\
+-${(d.getMonth() + 1).toString().padStart(2, '0')}\
+-${d.getDate().toString().padStart(2, '0')}\
+ ${d.getHours().toString().padStart(2, '0')}\
+:${d.getMinutes().toString().padStart(2, '0')}\
+:${d.getSeconds().toString().padStart(2, '0')}`;
 }
 
 // Return true iff the given URL is in the same origin as the page.
