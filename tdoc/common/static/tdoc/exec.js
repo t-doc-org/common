@@ -299,6 +299,9 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
             // TODO: Re-enable "View edit history" menu item on close
+            // The editor view DOM element is still hidden here, because the
+            // history view DOM element is removed after this handler is called.
+            queueMicrotask(() => { this.view.focus(); });
         }));
         this.historyView = await editor.historyView(this.view, this.store,
                                                     config);

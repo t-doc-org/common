@@ -265,6 +265,7 @@ class CollabStore extends Store {
             this._push = true;
             this.poke.notify();
         });
+        this.lastLocalChange = Date.now();
     }
 
     async sync() {
@@ -394,11 +395,46 @@ Please copy the current editor content, reload the page and merge manually.`);
         return success;
     }
 
-    state(state) {
-        return {
-            version: cm.collab.getSyncedVersion(state),
-            updates: cm.collab.sendableUpdates(state),
-        };
+    async history() {
+        const state = this.view.state;
+        const version = cm.collab.getSyncedVersion(state);
+        const updates = cm.collab.sendableUpdates(state).slice();
+        const lastLocalChange = this.lastLocalChange;
+        let initial_version, doc;
+        const history = await api.server_stream(
+            {path: '/editor/history', timeout: 15000},
+            {editor: this.config.id, version},
+            async rpc => {
+                const us = [];
+                for await (const resp of rpc.resps) {
+                    if (doc == null) {
+                        initial_version = resp.initial_version
+                        doc = cm.state.Text.of(resp.initial_text);
+                        continue;
+                    }
+                    for (const u of resp.u) {
+                        const c = cm.state.ChangeSet.fromJSON(u);
+                        us.push({t: resp.t * 1e3, c, i: c.invert(doc)});
+                        doc = c.apply(doc);
+                    }
+                }
+                return us;
+            });
+        for (const u of updates) {
+            const c = u.changes;
+            history.push({t: lastLocalChange, c, i: c.invert(doc), p: true});
+            doc = c.apply(doc);
+        }
+        const wantLen = version + updates.length - initial_version;
+        if (history.length !== wantLen) {
+            throw new Error(`\
+Unexpected editor history length: got ${history.length}, want ${wantLen}`);
+        }
+        if (!doc.eq(state.doc)) {
+            throw new Error(
+                `Text derived from history differs from editor content`);
+        }
+        return {initial_version, history};
     }
 }
 
@@ -407,61 +443,27 @@ export function collabStore(config) { return CollabStore.define(config); }
 export async function historyView(view, store, config) {
     const state = view.state;
     store = view.plugin(store);
-    let {version, updates} = store.state(state);
-    updates = updates.slice();
     // TODO: Fetch history in the background, with disabled controls
-    let initial_version, doc;
-    const history = await api.server_stream(
-        {path: '/editor/history', timeout: 15000},
-        {editor: store.config.id, version},
-        async rpc => {
-            const us = [];
-            for await (const resp of rpc.resps) {
-                if (doc == null) {
-                    initial_version = resp.initial_version
-                    doc = cm.state.Text.of(resp.initial_text);
-                    continue;
-                }
-                for (const u of resp.u) {
-                    const c = cm.state.ChangeSet.fromJSON(u);
-                    us.push({t: resp.t, c, i: c.invert(doc)});
-                    doc = c.apply(doc);
-                }
-            }
-            return us;
-        });
-    for (const u of updates) {
-        const c = u.changes;
-        history.push({t: 0, c, i: c.invert(doc)});
-        doc = c.apply(doc);
-    }
-    version += updates.length;
-    const wantLen = version - initial_version;
-    if (history.length !== wantLen) {
-        throw new Error(`\
-Unexpected editor history length: got ${history.length}, want ${wantLen}`);
-    }
-    if (!doc.eq(state.doc)) {
-        throw new Error(
-            `Text derived from history differs from editor content`);
-    }
+    const {initial_version, history} = await store.history();
     const last_version = initial_version + history.length;
-    const changeTime = v => {
-        if (v === initial_version) return "";
-        const t = history[version - 1 - initial_version].t;
-        if (t == null) return "";
-        return core.localIsoDateTime(new Date(t * 1e3));
+    let version = last_version;
+    const description = v => {
+        if (v === 0) return "(initial content)";
+        if (v === initial_version) return "(first stored version)";
+        const entry = history[version - 1 - initial_version];
+        const time = core.localIsoDateTime(new Date(entry.t));
+        const pending = entry.p ? ", unsaved" : "";
+        return `(${time}${pending})`;
     };
     // TODO: Make the button smaller, without border and at top-right
     // TODO: Adjust font to be less like main body text
-    // TODO: Handle the absence of of time (e.g. initial version)
     const panel = cm.view.showPanel.of(view => {
         const dom = elmt`\
 <div class="history"><div>\
 <label>Version \
 <input class="tdoc-version-num" type="number" min="${initial_version}"\
 max="${last_version}" value="${version}"> \
-on <span class="tdoc-time">${changeTime(version)}</span></label>\
+<span class="description">${description(version)}</span></label>\
 <span class="fill"></span>\
 <button class="fa-xmark tdoc-close" title="Close"></button>\
 </div><div>\
@@ -470,7 +472,7 @@ max="${last_version}" value="${version}">\
 </div></div>`;
         const versionSlider = qs(dom, '.tdoc-version');
         const versionNum = qs(dom, '.tdoc-version-num');
-        const time = qs(dom, '.tdoc-time');
+        const desc = qs(dom, '.description');
         const toVersion = v => {
             if (v instanceof Event) v = +v.target.value;
             if (v < initial_version || v > last_version) return;
@@ -489,7 +491,7 @@ max="${last_version}" value="${version}">\
             if (changes != null) {
                 const st = view.state;
                 view.dispatch(st.update({changes}));
-                time.textContent = changeTime(version);
+                desc.textContent = description(version);
             }
         };
         const page = Math.floor((last_version - initial_version + 9) / 10);
