@@ -207,28 +207,50 @@ class LocalStore extends Store {
     static prefix = 'tdoc:editor:';
     static extension = this.define();
 
+    static get(id) { return localStorage.getItem(this.prefix + id); }
+    static set(id, value) { localStorage.setItem(this.prefix + id, value); }
+    static del(id) { localStorage.removeItem(this.prefix + id); }
+
     constructor(view) {
         super(view);
-        this.store = new core.Stored(LocalStore.prefix + this.config.id);
         this.status('local',
                     "The editor content is saved locally in this browser.");
         queueMicrotask(() => {  // State cannot be changed in constructor
-            const text = this.store.get();
-            this.view.dispatch(text !== undefined ? this.setText(text) : {},
+            const text = this.constructor.get(this.config.id);
+            this.view.dispatch(text != null ? this.setText(text) : {},
                                this.readOnly(false));
         });
     }
 
     onLocalChange(doc) {
         this.schedule(() => {
-            this.store.set(doc.eq(this.config.initial) ? undefined
-                                                       : doc.toString());
+            const config = this.config;
+            if (!doc.eq(config.initial)) {
+                this.constructor.set(config.id, doc.toString());
+            } else {
+                this.constructor.del(config.id);
+            }
         });
     }
 }
 
 export function localStore(config) {
     return [storeConfig.of(config), LocalStore];
+}
+
+export function localStoreText(id) { return LocalStore.get(id); }
+
+export function localView(id, config) {
+    // TODO: Add a panel describing what this view shows
+    return create({
+        ...config, readOnly: true,
+        extensions: [
+            ...config.extensions,
+            localStore({id}),
+            cm.view.keymap.of([{key: "Escape", preventDefault: true,
+                                run: v => v.destroy()}]),
+        ],
+    });
 }
 
 // Update the text of editors when their stored content changes.
@@ -552,10 +574,8 @@ max="${last_version}" value="${version}">\
         extensions: [
             ...config.extensions,
             panel,
-            cm.view.keymap.of([{
-                key: "Escape", scope: 'editor history', preventDefault: true,
-                run: v => v.destroy(),
-            }]),
+            cm.view.keymap.of([{key: "Escape", scope: 'editor history',
+                                preventDefault: true, run: v => v.destroy()}]),
         ],
     });
 }

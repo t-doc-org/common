@@ -1666,7 +1666,7 @@ html[data-theme=dark] div.graphviz > :is(img.graphviz, object.graphviz, svg) {
     padding-right: var(--bs-dropdown-item-padding-x);
     cursor: pointer;
 }
-.dropdown-menu .btn__icon-container.tdoc:is([class^=fa-], [class*=" fa-"]) {
+.dropdown-menu .btn__icon-container.tdoc {
     display: inline-flex;
     width: 1.7rem;
     align-items: center;

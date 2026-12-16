@@ -210,6 +210,7 @@ export class Runner extends EventTarget {
             lineNos: this.linenos != null,
             style: this.pre.getAttribute('style'),
             language: this.constructor.highlight,
+            parent: qs(this.node, 'div.highlight'),
         };
         if (this.when.includes('click')) {
             config.extensions.push(cm.view.keymap.of([
@@ -226,7 +227,6 @@ export class Runner extends EventTarget {
         const config = {
             ...this.baseEditorConfig(),
             readOnly: !this.editable,
-            parent: qs(this.node, 'div.highlight'),
             doc: this.origText,
         };
 
@@ -241,11 +241,9 @@ export class Runner extends EventTarget {
                     this.editorStatus.setAttribute('title', msg);
                 },
             };
-            if (this.editorConfig?.store === 'cloud'
-                    && api.auth.name !== undefined) {
-                this.store = editor.collabStore(cfg);
+            if (this.editorConfig?.store === 'cloud' && api.auth.loggedIn) {
                 config.extensions.push(
-                    this.store,
+                    editor.collabStore(cfg),
                     cm.view.keymap.of([{
                         key: "Ctrl-Shift-h", preventDefault: true,
                         run: v => this.showHistoryView(),
@@ -256,6 +254,15 @@ export class Runner extends EventTarget {
                     () => this.showHistoryView());
                 on(this).menuShow(e => {
                     this.menuEnable(veh, this.historyView == null);
+                });
+                const vles = this.menuItem(
+                    2, 0, "View local editor store",
+                    {icon: 'floppy-disk', cls: 'tfar'},
+                    () => this.showLocalView());
+                on(this).menuShow(e => {
+                    const enable = this.localView == null
+                                   & editor.localStoreText(cfg.id) != null;
+                    this.menuEnable(vles, enable);
                 });
             } else {
                 config.extensions.push(editor.localStore(cfg));
@@ -301,11 +308,20 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         });
     }
 
+    destroyAuxViews() {
+        for (const n of ['historyView', 'localView']) {
+            const v = this[n];
+            if (v == null) continue;
+            v.destroy();
+            delete this[n];
+        }
+    }
+
     async showHistoryView() {
         if (this.historyView != null) return;
+        this.destroyAuxViews();
         const config = {
             ...this.baseEditorConfig(),
-            parent: qs(this.node, 'div.highlight'),
             version: this.historyVersion,
             onVersion: (v, last) => {
                 if (last) {
@@ -317,11 +333,21 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         };
         config.extensions.push(editor.onDestroy(() => {
             delete this.historyView;
-            // The editor view DOM element is still hidden here, because the
-            // history view DOM element is removed after this handler is called.
             queueMicrotask(() => { this.view.focus(); });
         }));
         this.historyView = await editor.historyView(this.view, config);
+    }
+
+    showLocalView() {
+        if (this.localView != null) return;
+        this.destroyAuxViews();
+        const config = this.baseEditorConfig();
+        config.extensions.push(editor.onDestroy(() => {
+            delete this.localView;
+            queueMicrotask(() => { this.view.focus(); });
+        }));
+        this.localView = editor.localView(this.editor, config);
+        this.localView.focus();
     }
 
     // Create a "Run" control.
@@ -359,7 +385,7 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
 
     // Return the text content of the editor.
     get text() {
-        const view = this.historyView ?? this.view;
+        const view = this.historyView ?? this.localView ?? this.view;
         return view.state.doc.toString();
     }
 

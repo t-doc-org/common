@@ -513,6 +513,7 @@ class Auth extends EventTarget {
         this.addEventListener('change', fn);
     }
 
+    get loggedIn() { return this.user.get() != null; }
     get name() { return this.user.get()?.name; }
     get tags() { return this.user.get()?.tags ?? []; }
 
