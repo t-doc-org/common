@@ -464,7 +464,7 @@ export async function historyView(view, config) {
     const panel = cm.view.showPanel.of(view => {
         const description = v => {
             if (v === 0) return "(initial content)";
-            if (v === initial_version) return "(first stored version)";
+            if (v === initial_version) return "(first available version)";
             const entry = history[version - 1 - initial_version];
             const time = core.localIsoDateTime(new Date(entry.t));
             const pending = entry.p ? ", unsaved" : "";

@@ -185,6 +185,7 @@ class Tokens(database.ConnNamespace):
     min_generated_token_len = 16
 
     def authenticate(self, token):
+        # TODO: Make this ~constant time
         return self.row("""
             select user from user_tokens
             where token = ? and (expires is null or ? < expires)
@@ -719,7 +720,6 @@ class Editors(database.ConnNamespace):
                 where (origin, editor, instance) = (?, ?, ?)
             """, (origin, editor, instance), default=(None, None, None))
             if iid is None: return None, None, []
-            # TODO: Fix version handling
             updates, wv = [], None
             for v, t, us in cur.query("""
                         select version, time, updates from editor_histories
@@ -738,7 +738,7 @@ class Editors(database.ConnNamespace):
                         raise database.Error(
                             f"Inconsistent editor history entry at version {v}")
                 if v > version:
-                    us = us[:version - v]
+                    us = us[:version - v]  # Cut exceeding updates from tail
                     v = version
                 updates.append((database.to_datetime(t), us))
         return initial_version, json.loads(initial_text), updates

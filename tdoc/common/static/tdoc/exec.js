@@ -119,7 +119,7 @@ export class Runner extends EventTarget {
     }
 
     // Add a menu item to the menu.
-    menuItem(group, order, label, {icon, cls}, onClick) {
+    menuItem(group, order, label, {cls, title, icon}, onClick) {
         if (this.menu == null) {
             const menuCtrl = this.addControl(300, elmt`
 <div class="dropstart">\
@@ -140,8 +140,10 @@ export class Runner extends EventTarget {
 </a></li>`;
         li.tdocOrder = order;
         if (typeof label === 'string') label = core.text(label);
-        qs(li, '.btn__text-container').appendChild(label);
-        on(qs(li, 'a')).click(onClick);
+        const a = qs(li, 'a');
+        if (title != null) a.title = title;
+        qs(a, '.btn__text-container').appendChild(label);
+        on(a).click(onClick);
         for (const c of this.menu.children) {
             if (order < c.tdocOrder) {
                 c.before(li);
@@ -249,7 +251,8 @@ export class Runner extends EventTarget {
                         run: v => this.showHistoryView(),
                     }]));
                 const veh = this.menuItem(
-                    2, 0, "View edit history", {icon: 'clock-rotate-left'},
+                    2, 0, "View edit history",
+                    {icon: 'clock-rotate-left', title: "Ctrl+Shift+H"},
                     () => this.showHistoryView());
                 on(this).menuShow(e => {
                     this.menuEnable(veh, this.historyView == null);
