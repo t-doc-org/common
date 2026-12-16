@@ -104,7 +104,7 @@ located below the `docs` directory.
       pages.
     - When the build fails, a cross icon
       (<i class="fa-circle-xmark tfa"
-         style="color: var(--pst-color-danger);"></i>) appears in the navbar,
+          style="color: var(--pst-color-danger);"></i>) appears in the navbar,
       and **a popup displays the errors**.
     - Relevant messages generated during the build are reported with an icon in
       the navbar

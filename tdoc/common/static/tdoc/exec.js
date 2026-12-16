@@ -171,9 +171,9 @@ export class Runner extends EventTarget {
         return hr;
     }
 
-    menuEnable(item, enable) {
+    menuToggle(item, cls, enable) {
         if (item == null) return;
-        item.classList.toggle('disabled', !enable);
+        item.classList.toggle(cls, enable);
     }
 
     attr(name) { return this.node.getAttribute(name); }
@@ -248,21 +248,23 @@ export class Runner extends EventTarget {
                         key: "Ctrl-Shift-h", preventDefault: true,
                         run: v => this.showHistoryView(),
                     }]));
-                const veh = this.menuItem(
-                    2, 0, "View edit history",
+                const eh = this.menuItem(
+                    2, 0, "Editor history",
                     {icon: 'clock-rotate-left', title: "Ctrl+Shift+H"},
                     () => this.showHistoryView());
                 on(this).menuShow(e => {
-                    this.menuEnable(veh, this.historyView == null);
+                    this.menuToggle(eh, 'active', this.curViewIs('history'));
                 });
-                const vles = this.menuItem(
-                    2, 0, "View local editor store",
+                const lec = this.menuItem(
+                    2, 0, "Local editor content",
                     {icon: 'floppy-disk', cls: 'tfar'},
                     () => this.showLocalView());
                 on(this).menuShow(e => {
-                    const enable = this.localView == null
-                                   & editor.localStoreText(cfg.id) != null;
-                    this.menuEnable(vles, enable);
+                    const active = this.curViewIs('local');
+                    this.menuToggle(lec, 'active', active);
+                    this.menuToggle(
+                        lec, 'disabled',
+                        !active && editor.localStoreText(cfg.id) == null);
                 });
             } else {
                 config.extensions.push(editor.localStore(cfg));
@@ -279,7 +281,8 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
                         }
                     });
                 on(this).menuShow(e => {
-                    this.menuEnable(re, !this.view.state.doc.eq(this.origText));
+                    this.menuToggle(re, 'disabled',
+                                    this.view.state.doc.eq(this.origText));
                 });
             }
         }
@@ -308,20 +311,35 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         });
     }
 
-    destroyAuxViews() {
-        for (const n of ['historyView', 'localView']) {
-            const v = this[n];
-            if (v == null) continue;
-            v.destroy();
-            delete this[n];
-        }
+    get curView() {
+        return cm.view.EditorView.findFromDOM(
+            qs(this.node, 'div.highlight > div.cm-editor:last-child'));
+    }
+
+    curViewIs(name) { return this.curView.dom.dataset.aux === name; }
+
+    auxEditorConfig(name) {
+        const config = this.baseEditorConfig();
+        config.extensions.push(
+            cm.view.EditorView.editorAttributes.of({'data-aux': name}),
+            editor.onDestroy(() => {
+                queueMicrotask(() => { this.view.focus(); });
+            }),
+        );
+        return config;
+    }
+
+    destroyAuxView(name) {
+        const v = this.curView;
+        const res = v.dom.dataset.aux === name;
+        if (v !== this.view) v.destroy();
+        return res;
     }
 
     async showHistoryView() {
-        if (this.historyView != null) return;
-        this.destroyAuxViews();
+        if (this.destroyAuxView('history')) return;
         const config = {
-            ...this.baseEditorConfig(),
+            ...this.auxEditorConfig('history'),
             version: this.historyVersion,
             onVersion: (v, last) => {
                 if (last) {
@@ -331,23 +349,13 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
                 }
             },
         };
-        config.extensions.push(editor.onDestroy(() => {
-            delete this.historyView;
-            queueMicrotask(() => { this.view.focus(); });
-        }));
-        this.historyView = await editor.historyView(this.view, config);
+        await editor.historyView(this.view, config);
     }
 
     showLocalView() {
-        if (this.localView != null) return;
-        this.destroyAuxViews();
-        const config = this.baseEditorConfig();
-        config.extensions.push(editor.onDestroy(() => {
-            delete this.localView;
-            queueMicrotask(() => { this.view.focus(); });
-        }));
-        this.localView = editor.localView(this.editor, config);
-        this.localView.focus();
+        if (this.destroyAuxView('local')) return;
+        const config = this.auxEditorConfig('local');
+        editor.localView(this.editor, config).focus();
     }
 
     // Create a "Run" control.
@@ -384,10 +392,7 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
     postRun() {}
 
     // Return the text content of the editor.
-    get text() {
-        const view = this.historyView ?? this.localView ?? this.view;
-        return view.state.doc.toString();
-    }
+    get text() { return this.curView.state.doc.toString(); }
 
     // Yield the code from the nodes in the :after: and :then: chain of the
     // {exec} block.

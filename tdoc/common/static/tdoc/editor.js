@@ -241,7 +241,6 @@ export function localStore(config) {
 export function localStoreText(id) { return LocalStore.get(id); }
 
 export function localView(id, config) {
-    // TODO: Add a panel describing what this view shows
     return create({
         ...config, readOnly: true,
         extensions: [
@@ -249,6 +248,15 @@ export function localView(id, config) {
             localStore({id}),
             cm.view.keymap.of([{key: "Escape", preventDefault: true,
                                 run: v => v.destroy()}]),
+            cm.view.showPanel.of(view => {
+                const dom = elmt`\
+<div class="info"><button name="close" aria-label="close">&times;</button>\
+Locally-stored editor content; editable when logged out.\
+</div>`;
+                on(qs(dom, 'button[name=close]'))
+                    .click(e => { view.destroy(); });
+                return {dom, top: true};
+            }),
         ],
     });
 }

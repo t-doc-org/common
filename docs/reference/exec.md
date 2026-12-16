@@ -207,13 +207,13 @@ select * from countries where country_code = 'LI';
 ```
 
 The full **history of edits** performed in remotely-stored editors can be viewed
-by selecting "<i class="fa-clock-rotate-left tfa"></i> View edit history" in the
+by selecting "<i class="fa-clock-rotate-left tfa"></i> Editor history" in the
 menu (<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
 keyboard shortcut.
 
 For anonymous users, the editor falls back to browser local storage. When logged
 in, the locally-stored editor content can be viewed by selecting
-"<i class="fa-floppy-disk tfar"></i> View local editor store" in the menu.
+"<i class="fa-floppy-disk tfar"></i> Local editor content" in the menu.
 
 ## Sequencing
 
@@ -424,7 +424,7 @@ procedure depends on the target device type.
 
 To enable connecting to a target device, it must first be **paired with the
 browser**. Connect the target via USB, select
-"<i class="fa-plug tfa"></i>&nbsp;Connect" in the "Tools" menu
+"<i class="fa-plug tfa"></i> Connect" in the "Tools" menu
 (<button class="tdoc fa-screwdriver-wrench"></button>), and select the device
 in the list. This needs to be done only once; once a device is paired, it will
 be connected automatically when the page loads, unless multiple paired devices
@@ -439,9 +439,9 @@ target returns to the
 accepts further commands.
 
 To **write a program permanently to a target's flash memory**, select
-"<i class="fa-file-arrow-up tfa"></i>&nbsp;Write&nbsp;to&nbsp;<code>main.py</code>"
-in the "Tools" menu. The program can be removed again with
-"<i class="fa-trash tfa"></i>&nbsp;Remove&nbsp;<code>main.py</code>".
+"<i class="fa-file-arrow-up tfa"></i> Write to <code>main.py</code>" in the
+"Tools" menu. The program can be removed again with
+"<i class="fa-trash tfa"></i> Remove <code>main.py</code>".
 
 ### Python
 
