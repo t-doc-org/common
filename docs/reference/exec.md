@@ -196,9 +196,8 @@ select * from countries where country_code = 'LI';
 Editor content can also be saved in **remote storage**, by adding
 `store: 'cloud'` to {rst:dir}`:editor-config: <exec:editor-config>`. The editor
 becomes fully collaborative, i.e. the same text can be edited simultaneously
-from multiple clients. This only works for logged-in users, and requires a
-permanent internet connection; for anonymous users, the editor falls back to
-browser local storage.
+from multiple clients. This requires being logged in, and a permanent internet
+connection.
 
 ```{exec} sql
 :after: sql-countries
@@ -211,6 +210,10 @@ The full **history of edits** performed in remotely-stored editors can be viewed
 by selecting "<i class="fa-clock-rotate-left tfa"></i> View edit history" in the
 menu (<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
 keyboard shortcut.
+
+For anonymous users, the editor falls back to browser local storage. When logged
+in, the locally-stored editor content can be viewed by selecting
+"<i class="fa-floppy-disk tfar"></i> View local editor store" in the menu.
 
 ## Sequencing
 
