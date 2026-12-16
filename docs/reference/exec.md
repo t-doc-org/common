@@ -80,10 +80,13 @@ documents, e.g. a
 Configuration for the editor, as a [JSON5](https://spec.json5.org/) object
 (without enclosing `{}`). The following keys are supported:
 
-- `store`: Where to store editor content.
-  - `'local'` (default): Store in browser
+- `localFallback` (default: `true`): This option controls how the editor behaves
+  when storing remotely (`store: 'cloud'`) and the user isn't logged in. When
+  `true`, local storage is used instead. When `false`, editing is disabled.
+- `store` (default: `'local'`): Where to store editor content.
+  - `'cloud'`: Store remotely on the t-doc server.
+  - `'local'`: Store locally in browser
     [`localStorage`](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage).
-  - `'cloud'`: Store in the cloud.
 ```
 
 ```{rst:directive:option} env: [name]
@@ -182,10 +185,16 @@ select * from countries
 
 The option takes an optional editor ID. If provided, the content of the editor
 is saved, and restored on page reload. Using the value `none` as the editor ID
-disables the editor.
+disables editing.
 
-By default, the editor content is saved in **browser local storage**. This works
-for both anonymous and logged-in users.
+### Local storage
+
+By default, the editor content is saved in browser local storage. This works for
+both anonymous and logged-in users, but doesn't synchronize across browsers and
+devices.
+
+Local storage is indicated by a floppy disk icon
+(<i class="fa-floppy-disk tfar"></i>).
 
 ```{exec} sql
 :after: sql-countries
@@ -193,11 +202,16 @@ for both anonymous and logged-in users.
 select * from countries where country_code = 'LI';
 ```
 
-Editor content can also be saved in **remote storage**, by adding
-`store: 'cloud'` to {rst:dir}`:editor-config: <exec:editor-config>`. The editor
-becomes fully collaborative, i.e. the same text can be edited simultaneously
-from multiple clients. This requires being logged in, and a permanent internet
-connection.
+### Remote storage
+
+Editor content can also be saved in remote storage, by adding `store: 'cloud'`
+to {rst:dir}`:editor-config: <exec:editor-config>`. The editor becomes fully
+collaborative, i.e. the editor content is synchronized across browsers and
+devices, and can be edited simultaneously from multiple clients. This **requires
+being logged in**, and a permanent internet connection.
+
+Remote storage is indicated by a cloud icon (<i class="fa-cloud tfar"></i>),
+which also reports the synchronization status.
 
 ```{exec} sql
 :after: sql-countries
@@ -206,14 +220,24 @@ connection.
 select * from countries where country_code = 'LI';
 ```
 
-The full **history of edits** performed in remotely-stored editors can be viewed
-by selecting "<i class="fa-clock-rotate-left tfa"></i> Editor history" in the
-menu (<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
+The **history of edits** can be viewed by selecting
+"<i class="fa-clock-rotate-left tfa"></i> Editor history" in the menu
+(<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
 keyboard shortcut.
 
-For anonymous users, the editor falls back to browser local storage. When logged
-in, the locally-stored editor content can be viewed by selecting
-"<i class="fa-floppy-disk tfar"></i> Local editor content" in the menu.
+For anonymous users, the editor **falls back to
+[local storage](#local-storage)** by default. When logged in, the locally-stored
+editor content can be viewed by selecting "<i class="fa-floppy-disk tfar"></i>
+Local editor content" in the menu. The fallback can be disabled by adding
+`localFallback: false` to {rst:dir}`:editor-config: <exec:editor-config>`;
+this disables editing for anonymous users.
+
+```{exec} sql
+:after: sql-countries
+:editor: c58a3aac-bf2e-40d4-94ca-0ef894a489f6
+:editor-config: store: 'cloud', localFallback: false
+select * from countries where country_code = 'LI';
+```
 
 ## Sequencing
 

@@ -1212,17 +1212,30 @@ div.cm-editor div.cm-panel [name=close] {
     background-color: inherit;
     font: inherit;
 }
-div.cm-editor div.cm-panel.info {
+div.cm-editor div.cm-panel.message {
     padding: 4px 6px;
-    background-color: var(--pst-color-info-bg);
     font-size: 80%;
+}
+div.cm-editor div.cm-panel.message.text-end:has(> [name=close]) {
+    padding-right: 1.8rem;
+}
+div.cm-editor div.cm-panel.success {
+    background-color: var(--pst-color-success-bg);
+}
+div.cm-editor div.cm-panel.info {
+    background-color: var(--pst-color-info-bg);
+}
+div.cm-editor div.cm-panel.warning {
+    background-color: var(--pst-color-warning-bg);
+}
+div.cm-editor div.cm-panel.danger {
+    background-color: var(--pst-color-danger-bg);
 }
 div.cm-editor div.cm-panel.history {
     padding: 4px 6px 0.3rem;
     display: flex;
     flex-direction: column;
     row-gap: 0.3rem;
-    background-color: var(--pst-color-info-bg);
     font-size: 80%;
 }
 div.cm-editor div.cm-panel.history > div {
@@ -1665,6 +1678,7 @@ html[data-theme=dark] div.graphviz > :is(img.graphviz, object.graphviz, svg) {
     border-color: var(--pst-color-border);
     background-color: var(--pst-color-background);
     color: var(--pst-color-text-muted);
+    overflow: hidden;
 }
 .dropdown-menu .dropdown-item {
     display: inline-flex;

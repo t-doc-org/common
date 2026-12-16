@@ -125,6 +125,18 @@ export function onDestroy(fn) {
     return cm.view.ViewPlugin.define((v, a) => ({destroy: fn}));
 }
 
+// A panel with a "close" button at the top right that destroys the view.
+function viewPanel(fn) {
+    return cm.view.showPanel.of(view => {
+        const res = fn(view);
+        const close =
+            elmt`<button name="close" aria-label="close">&times;</button>`;
+        on(close).click(e => { view.destroy(); });
+        res.dom.prepend(close);
+        return res;
+    });
+}
+
 // Returns a new configuration facet.
 function configFacet() {
     return cm.state.Facet.define({
@@ -248,15 +260,12 @@ export function localView(id, config) {
             localStore({id}),
             cm.view.keymap.of([{key: "Escape", preventDefault: true,
                                 run: v => v.destroy()}]),
-            cm.view.showPanel.of(view => {
-                const dom = elmt`\
-<div class="info"><button name="close" aria-label="close">&times;</button>\
+            viewPanel(view => ({
+                dom: elmt`\
+<div class="message warning text-end">\
 Locally-stored editor content; editable when logged out.\
-</div>`;
-                on(qs(dom, 'button[name=close]'))
-                    .click(e => { view.destroy(); });
-                return {dom, top: true};
-            }),
+</div>`,
+            })),
         ],
     });
 }
@@ -491,7 +500,7 @@ export async function historyView(view, config) {
     const {initial_version, history} = await store.history();
     const last_version = initial_version + history.length;
     let version = last_version;
-    const panel = cm.view.showPanel.of(view => {
+    const panel = viewPanel(view => {
         const description = v => {
             if (v === 0) return "(initial content)";
             if (v === initial_version) return "(first available version)";
@@ -501,8 +510,7 @@ export async function historyView(view, config) {
             return `(${time}${pending})`;
         };
         const dom = elmt`\
-<div class="history"><button name="close" aria-label="close">&times;</button>\
-<div>\
+<div class="history"><div>\
 <label>Version \
 <input class="tdoc-version-num" type="number" min="${initial_version}"\
 max="${last_version}" value="${version}"> \
@@ -571,7 +579,6 @@ max="${last_version}" value="${version}">\
                 break;
             }
         });
-        on(qs(dom, 'button[name=close]')).click(e => { view.destroy(); });
         const cv = core.clamp(config.version ?? version,
                               initial_version, last_version);
         if (cv !== version) queueMicrotask(() => toVersion(cv));

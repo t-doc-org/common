@@ -241,7 +241,9 @@ export class Runner extends EventTarget {
                     this.editorStatus.setAttribute('title', msg);
                 },
             };
-            if (this.editorConfig?.store === 'cloud' && api.auth.loggedIn) {
+            const ec = this.editorConfig, store = ec.store ?? 'local';
+            const localFallback = ec.localFallback ?? true;
+            if (store === 'cloud' && api.auth.loggedIn) {
                 config.extensions.push(
                     editor.collabStore(cfg),
                     cm.view.keymap.of([{
@@ -255,21 +257,29 @@ export class Runner extends EventTarget {
                 on(this).menuShow(e => {
                     this.menuToggle(eh, 'active', this.curViewIs('history'));
                 });
-                const lec = this.menuItem(
-                    2, 0, "Local editor content",
-                    {icon: 'floppy-disk', cls: 'tfar'},
-                    () => this.showLocalView());
-                on(this).menuShow(e => {
-                    const active = this.curViewIs('local');
-                    this.menuToggle(lec, 'active', active);
-                    this.menuToggle(
-                        lec, 'disabled',
-                        !active && editor.localStoreText(cfg.id) == null);
-                });
+                if (localFallback) {
+                    const lec = this.menuItem(
+                        2, 0, "Local editor content",
+                        {icon: 'floppy-disk', cls: 'tfar'},
+                        () => this.showLocalView());
+                    on(this).menuShow(e => {
+                        const active = this.curViewIs('local');
+                        this.menuToggle(lec, 'active', active);
+                        this.menuToggle(
+                            lec, 'disabled',
+                            !active && editor.localStoreText(cfg.id) == null);
+                    });
+                }
+            } else if (store === 'cloud' && !localFallback) {
+                config.readOnly = true;
+                config.extensions.push(cm.view.showPanel.of(view => ({
+                    dom: elmt`\
+<div class="message text-end">Log in to enable editing.</div>`,
+                })));
             } else {
                 config.extensions.push(editor.localStore(cfg));
             }
-            if (!this.origText.eq(cm.state.Text.empty)) {
+            if (!config.readOnly && !this.origText.eq(cm.state.Text.empty)) {
                 const re = this.menuItem(
                     2, 0, "Reset editor", {icon: 'trash'},
                     () => {
