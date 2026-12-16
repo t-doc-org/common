@@ -21,7 +21,7 @@ info = {
     'cffi': {'version_tag': lambda v: f'v{v}'},
     'chartjs': {
         'name': 'chart.js',
-        'version': '4.6.1',
+        'version': '4.6.3',
         'tag': 'latest',
         'version_tag': lambda v: f'v{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/dist',
@@ -90,6 +90,7 @@ info = {
         'name': '@drauu/core',
         'version': '1.0.0',
         'tag': 'latest',
+        'version_tag': lambda v: f'v{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/dist',
         'release_urls': [
             'https://github.com/antfu/drauu/tags',
@@ -97,7 +98,7 @@ info = {
     },
     'hatchling': {'version_tag': lambda v: f'hatchling-v{v}'},
     'jsxgraph': {
-        'version': '1.14.3',
+        'version': '1.14.4',
         'tag': 'latest',
         'version_tag': lambda v: f'v{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/distrib',
@@ -138,7 +139,7 @@ info = {
         'mathjax-mhchem-font-extension',
     ]},
     'mermaid': {
-        'version': '12.3.0',
+        'version': '12.4.1',
         'tag': 'latest',
         'version_tag': lambda v: f'mermaid@{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/dist',
@@ -182,7 +183,7 @@ info = {
     'sphinx-design': {'version_tag': lambda v: f'v{v}'},
     'sqlite': {
         'name': '@sqlite.org/sqlite-wasm',
-        'version': '3.54.1-build1',
+        'version': '3.55.0-build1',
         'tag': 'latest',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}',
         'release_urls': [
