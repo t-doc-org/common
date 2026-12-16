@@ -184,8 +184,8 @@ The option takes an optional editor ID. If provided, the content of the editor
 is saved, and restored on page reload. Using the value `none` as the editor ID
 disables the editor.
 
-By default, the editor content is saved in browser local storage. This works for
-anonymous and logged-in users.
+By default, the editor content is saved in **browser local storage**. This works
+for both anonymous and logged-in users.
 
 ```{exec} sql
 :after: sql-countries
@@ -193,11 +193,12 @@ anonymous and logged-in users.
 select * from countries where country_code = 'LI';
 ```
 
-Editor content can also be saved in remote storage, by adding `store: 'cloud'`
-to {rst:dir}`:editor-config: <exec:editor-config>`. This makes editors fully
-collaborative, i.e. the same text can be edited simultaneously from multiple
-clients. This only works for logged-in users, and requires a permanent internet
-connection.
+Editor content can also be saved in **remote storage**, by adding
+`store: 'cloud'` to {rst:dir}`:editor-config: <exec:editor-config>`. The editor
+becomes fully collaborative, i.e. the same text can be edited simultaneously
+from multiple clients. This only works for logged-in users, and requires a
+permanent internet connection; for anonymous users, the editor falls back to
+browser local storage.
 
 ```{exec} sql
 :after: sql-countries
@@ -205,6 +206,11 @@ connection.
 :editor-config: store: 'cloud'
 select * from countries where country_code = 'LI';
 ```
+
+The full **history of edits** performed in remotely-stored editors can be viewed
+by selecting "<i class="fa-clock-rotate-left tfa"></i> View edit history" in the
+menu (<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
+keyboard shortcut.
 
 ## Sequencing
 
