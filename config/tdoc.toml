@@ -8,8 +8,8 @@ version = "stable"
 hermetic = true
 
 [run.versions]
-stable = "1.1"
-previous = "1.0"
+stable = "1.2"
+previous = "1.1"
 
 [run.defaults]
 command = ["tdoc", "site", "serve"]
