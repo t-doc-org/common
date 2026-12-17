@@ -3,6 +3,19 @@
 
 # Release notes
 
+(release-1-2)=
+## 1.2 *(2026-12-17)*
+
+- Added a menu to {rst:dir}`exec` blocks, for less-frequently used or
+  potentially destructive functionality.
+- Added a history viewer to cloud-stored editors.
+- Added an option to disable the local storage fallback for cloud-stored
+  editors.
+- Removed the `{exec} :reset:` option. The reset functionality is now in the
+  menu, and has a confirmation prompt that explains how to get the previous
+  content back. This should be safe enough.
+- [Full changelog](https://github.com/t-doc-org/common/compare/1.1...1.2)
+
 (release-1-1)=
 ## 1.1 *(2026-11-26)*
 
