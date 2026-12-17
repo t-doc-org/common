@@ -92,7 +92,6 @@ class Server:
 
 class Client:
     defaults = {
-        'websocket': True,
     }
 
     def __init__(self, config):
