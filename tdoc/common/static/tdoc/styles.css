@@ -1202,7 +1202,7 @@ div.cm-editor div.cm-scroller {
 html[data-theme=dark] div.cm-editor {
     background-color: var(--pst-color-surface);
 }
-div.cm-editor div.cm-panel [name=close] {
+div.cm-editor div.cm-panel [name=close]:first-child {
     position: absolute;
     top: 0;
     right: 4px;
@@ -1216,7 +1216,7 @@ div.cm-editor div.cm-panel.message {
     padding: 4px 6px;
     font-size: 80%;
 }
-div.cm-editor div.cm-panel.message.text-end:has(> [name=close]) {
+div.cm-editor div.cm-panel.message.text-end:has(> [name=close]:first-child) {
     padding-right: 1.8rem;
 }
 div.cm-editor div.cm-panel.success {

@@ -263,7 +263,7 @@ export function localView(id, config) {
             viewPanel(view => ({
                 dom: elmt`\
 <div class="message warning text-end">\
-Locally-stored editor content; editable when logged out.\
+Locally-stored editor content (can be edited when logged out).\
 </div>`,
             })),
         ],
