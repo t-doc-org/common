@@ -171,6 +171,10 @@ info = {
         ],
     },
     'rollup': {'version_tag': lambda v: f'v{v}'},
+    'rollup-plugin-node-resolve': {
+        'name': '@rollup/plugin-node-resolve',
+        'version_tag': lambda v: f'node-resolve-v{v}',
+    },
     'sphinx': {'version_tag': lambda v: f'v{v}'},
     'sphinx-book-theme': {'version_tag': lambda v: f'v{v}'},
     'sphinx-design': {'version_tag': lambda v: f'v{v}'},
