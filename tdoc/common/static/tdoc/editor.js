@@ -129,6 +129,7 @@ export function onDestroy(fn) {
 function viewPanel(fn) {
     return cm.view.showPanel.of(view => {
         const res = fn(view);
+        res.dom.classList.add('view-panel');
         const close =
             elmt`<button name="close" aria-label="close">&times;</button>`;
         on(close).click(e => { view.destroy(); });
@@ -260,12 +261,12 @@ export function localView(id, config) {
             localStore({id}),
             cm.view.keymap.of([{key: "Escape", preventDefault: true,
                                 run: v => v.destroy()}]),
-            viewPanel(view => ({
+            cm.state.Prec.lowest(viewPanel(view => ({
                 dom: elmt`\
 <div class="message warning text-end">\
 Locally-stored editor content (can be edited when logged out).\
 </div>`,
-            })),
+            }))),
         ],
     });
 }
@@ -588,7 +589,7 @@ max="${last_version}" value="${version}">\
         ...config, readOnly: true, doc,
         extensions: [
             ...config.extensions,
-            panel,
+            cm.state.Prec.highest(panel),
             cm.view.keymap.of([{key: "Escape", scope: 'editor history',
                                 preventDefault: true, run: v => v.destroy()}]),
         ],

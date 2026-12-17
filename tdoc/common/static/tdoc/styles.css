@@ -842,10 +842,12 @@ ul.contains-task-list > li.task-list-item
 }
 
 /* Buttons */
-button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
+button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
+.cm-editor .cm-panel button.cm-button {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     background-color: var(--pst-color-surface);
+    background-image: none;
     transition: background-color 0.3s;
 }
 button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]):not([disabled]) {
@@ -870,11 +872,12 @@ button:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]):is([class^=fa-],
 }
 input[type=text]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
 input[type=number]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
-textarea:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
+textarea:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]),
+.cm-editor .cm-panel input.cm-textfield {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     padding-block: 1px;
-    padding-inline: 2px;
+    padding-inline: 0.3em;
 }
 select:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
     background-color: field;
@@ -1178,7 +1181,7 @@ tdoc-poll .tdoc-poll-answers:not(:has(.tdoc-poll-pct:not(:empty)))
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     padding-block: 1px;
-    padding-inline: 2px;
+    padding-inline: 0.3em;
     font: inherit;
     grid-area: 1 / 1 / 2 / 2;
     word-break: break-word;
@@ -1188,6 +1191,7 @@ tdoc-poll .tdoc-poll-answers:not(:has(.tdoc-poll-pct:not(:empty)))
 div.cm-editor {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
+    overflow: hidden;
 }
 div.cm-editor.read-only {
     background-color: var(--pst-color-surface);
@@ -1195,14 +1199,42 @@ div.cm-editor.read-only {
 div.cm-editor.cm-focused {
     outline: none;
 }
-div.cm-editor div.cm-scroller {
+div.cm-editor .cm-scroller {
     font-family: var(--pst-font-family-monospace);
     font-size: 0.875em;
 }
 html[data-theme=dark] div.cm-editor {
+    background-color: var(--pst-color-background);
+}
+div.cm-editor .cm-panels {
     background-color: var(--pst-color-surface);
 }
-div.cm-editor div.cm-panel [name=close]:first-child {
+div.cm-editor .cm-panels-top:not(#¶) {
+    border-bottom: 1px solid var(--pst-color-border);
+}
+div.cm-editor .cm-panels-top .cm-panel:not(:last-child) {
+    border-bottom: 1px solid var(--pst-color-border);
+}
+div.cm-editor .cm-panels-bottom:not(#¶) {
+    border-top: 1px solid var(--pst-color-border);
+}
+div.cm-editor .cm-panels-bottom .cm-panel:not(:first-child) {
+    border-top: 1px solid var(--pst-color-border);
+}
+div.cm-editor .cm-panel {
+    position: relative;
+}
+div.cm-editor .cm-panel input[type=checkbox],
+div.cm-editor .cm-panel input[type=radio] {
+    vertical-align: text-bottom;
+}
+div.cm-editor .cm-panel [name=close] {
+    color: inherit;
+}
+div.cm-editor .cm-panel.cm-search {
+    padding-bottom: 2px;
+}
+div.cm-editor .cm-panel.view-panel [name=close] {
     position: absolute;
     top: 0;
     right: 4px;
@@ -1212,38 +1244,38 @@ div.cm-editor div.cm-panel [name=close]:first-child {
     background-color: inherit;
     font: inherit;
 }
-div.cm-editor div.cm-panel.message {
+div.cm-editor .cm-panel.message {
     padding: 4px 6px;
     font-size: 80%;
 }
-div.cm-editor div.cm-panel.message.text-end:has(> [name=close]:first-child) {
+div.cm-editor .cm-panel.message.text-end:has(> [name=close]) {
     padding-right: 1.8rem;
 }
-div.cm-editor div.cm-panel.success {
+div.cm-editor .cm-panel.success {
     background-color: var(--pst-color-success-bg);
 }
-div.cm-editor div.cm-panel.info {
+div.cm-editor .cm-panel.info {
     background-color: var(--pst-color-info-bg);
 }
-div.cm-editor div.cm-panel.warning {
+div.cm-editor .cm-panel.warning {
     background-color: var(--pst-color-warning-bg);
 }
-div.cm-editor div.cm-panel.danger {
+div.cm-editor .cm-panel.danger {
     background-color: var(--pst-color-danger-bg);
 }
-div.cm-editor div.cm-panel.history {
+div.cm-editor .cm-panel.history {
     padding: 4px 6px 0.3rem;
     display: flex;
     flex-direction: column;
     row-gap: 0.3rem;
     font-size: 80%;
 }
-div.cm-editor div.cm-panel.history > div {
+div.cm-editor .cm-panel.history > div {
     display: flex;
     flex-direction: row;
     column-gap: 0.3rem;
 }
-div.cm-editor div.cm-panel.history > div > .fill {
+div.cm-editor .cm-panel.history > div > .fill {
     flex: 1;
 }
 .tdoc-editor-status {
@@ -1465,7 +1497,7 @@ div.tdoc-exec-output.tdoc-sectioned > div.tdoc-input > input[type=text] {
     border: 1px solid var(--pst-color-border);
     border-radius: 0.25rem;
     padding-block: 1px;
-    padding-inline: 2px;
+    padding-inline: 0.3em;
 }
 div.tdoc-exec-output > .tdoc-navbar {
     padding: 0.3rem;

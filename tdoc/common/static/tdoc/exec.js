@@ -272,10 +272,11 @@ export class Runner extends EventTarget {
                 }
             } else if (store === 'cloud' && !localFallback) {
                 config.readOnly = true;
-                config.extensions.push(cm.view.showPanel.of(view => ({
-                    dom: elmt`\
+                config.extensions.push(
+                    cm.state.Prec.lowest(cm.view.showPanel.of(view => ({
+                        dom: elmt`\
 <div class="message text-end">Log in to enable editing.</div>`,
-                })));
+                    }))));
             } else {
                 config.extensions.push(editor.localStore(cfg));
             }
