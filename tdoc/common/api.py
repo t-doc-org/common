@@ -234,15 +234,19 @@ class Api:
         elif editor := req.get('pull'):
             with self.store.read() as db:
                 version = ctx.arg(req, 'version')
-                updates = db.editors.history(origin, editor, instance, version)
-                return {'updates': updates}
+                initial_text, updates = db.editors.pull(origin, editor,
+                                                        instance, version)
+            resp = {'updates': updates}
+            if initial_text is not None: resp['initial_text'] = initial_text
+            return resp
         elif editor := req.get('push'):
             version, client, updates, text = ctx.args(
                 req, 'version', 'client', 'updates', 'text')
+            initial_text = req.get('initial_text')
             with self.store.write as db:
-                success = db.editors.add_updates(
+                success = db.editors.push(
                     origin, editor, instance, version, client,
-                    updates, text, ctx.user)
+                    updates, text, ctx.user, initial_text)
             return {'success': success}
         raise http.Error(http.BAD_REQUEST)
 
