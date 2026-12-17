@@ -4,7 +4,7 @@
 from packaging import version as _version
 
 __project__ = 't-doc-common'
-__version__ = '1.2'
+__version__ = '1.3.dev1'
 
 class Version(_version.Version):
     @property
