@@ -156,12 +156,14 @@ info = {
             'https://github.com/pyscript/polyscript/tags',
         ],
     },
+    'prometheus-client': {'version_tag': lambda v: f'v{v}'},
     'pycparser': {
         'version_tag': lambda v: f'release_v{'.'.join(
             f'{int(p):02}' if i == 1 else p
             for i, p in enumerate(v.split('.')))}',
     },
     'pydata-sphinx-theme': {'version_tag': lambda v: f'v{v}'},
+    'pyjson5': {'version_tag': lambda v: f'v{v}'},
     'pyodide': {
         'version': '314.0.8',
         'tag': 'latest',
