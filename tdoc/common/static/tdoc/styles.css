@@ -1655,7 +1655,7 @@ html[data-theme=dark] tdoc-dyn[type=chartjs] > canvas {
 }
 
 /* Mermaid diagrams */
-tdoc-dyn[type=mermaid]:not([data-processed]) {
+tdoc-dyn[type=mermaid]:not(:has(> svg)) {
     color: #0000;
 }
 tdoc-dyn[type=mermaid] > svg {

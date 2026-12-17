@@ -217,21 +217,13 @@ ${ds.marker ? ' checked="checked"' : ''}>\
 // Handle Mermaid diagrams.
 if (tdoc.dyn?.mermaid) {
     (async () => {
-        // TODO(0.99): Remove support for <mermaid-12
-        const [{default: mermaid}, {default: elk}] = await Promise.all([
-            import(`${tdoc.versions.mermaid}/mermaid.esm.min.mjs`),
-            +tdoc.versions.mermaid.match(/@(\d+)\./)[1] < 12 ? import(`\
-${tdoc.versions['mermaid-layout-elk']}/mermaid-layout-elk.esm.min.mjs`) : {},
-        ]);
-        if (elk != null) mermaid.registerLayoutLoaders(elk);
+        const {default: mermaid} = await import(
+            `${tdoc.versions.mermaid}/mermaid-max.esm.min.mjs`);
         mermaid.initialize({...tdoc.dyn.mermaid, startOnLoad: false});
-        const mu = new core.Mutex();  // Mermaid rendering is non-reentrant
         core.dyn.render.mermaid = async el => {
             try {
-                await mu.locked(() => mermaid.run({nodes: [el]}));
+                await mermaid.run({nodes: [el]});
             } catch (e) {
-                el.replaceChildren(
-                    core.HtmlError.of('str' in e ? e.str : e).html);
                 throw htmle`\
 <code>{mermaid}</code>: A diagram failed to render.`;
             }
