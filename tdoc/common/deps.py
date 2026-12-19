@@ -3,7 +3,6 @@
 
 jsdelivr = 'https://cdn.jsdelivr.net'
 
-# TODO: Add constraints on allowed versions
 
 def cdn_url(key, version=None):
     if (di := info.get(key)) is None: return

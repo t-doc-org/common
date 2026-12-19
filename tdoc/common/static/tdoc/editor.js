@@ -209,7 +209,6 @@ class Store {
 
 // Ensure that the text of editors is stored before navigating away.
 // TODO: Flush in visibilitychange, block in beforeunload
-// TODO: Use "keepalive: true" for push request when flushing
 on(window).beforeunload(() => {
     for (const store of Store.instances.values()) store.flush();
     // TODO: Ask for confirmation if there are unsaved changes

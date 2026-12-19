@@ -765,14 +765,6 @@ export function domainStorage() {
 
 // Remove obsolete keys from localStorage.
 for (const k of [
-    // TODO(2026-10-01): Remove the keys below
-    'tdoc:api:user',
-    'tdoc:api-dev:user',
-    'tdoc:api-staging:user',
-    'tdoc:domain:api:auth',
-    'tdoc:domain:api-dev:auth',
-    'tdoc:domain:api-staging:auth',
-    'tdoc:domain:clientId',
     // TODO(2027-01-01): Remove the keys below
     'tdoc:clientId',
     'tdoc:features',
