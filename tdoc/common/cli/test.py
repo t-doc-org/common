@@ -187,7 +187,7 @@ class Browser:
         with self.opener.open(req, **kwargs) as f: resp = f.read()
         return f, resp
 
-    def call(self, url, req=None, headers=None, csrf=True, **kwargs):
+    def json(self, url, req=None, headers=None, csrf=True, **kwargs):
         data = None
         headers = {} if headers is None else headers.copy()
         if req is not None:
@@ -222,7 +222,7 @@ class Connection(client.ClientConnection):
     async def recv(self):
         return json.loads(await super().recv())
 
-    async def call(self, path, req):
+    async def unary(self, path, req):
         req['$A'] = 1
         req['$Z'] = 1
         req['$I'] = self.rid
@@ -316,7 +316,7 @@ def run_tests(tests, repo, wheel, write, opts):
                         esa.result()
                     if not opts.interactive:
                         write("Terminating local server\n")
-                        Browser(base).call('/_api/terminate', {'rc': 0})
+                        Browser(base).json('/_api/terminate', {'rc': 0})
                 except BaseException:
                     write("Killing local server\n")
                     p.terminate()
@@ -492,23 +492,23 @@ def exercise_server(write, opts, browser):
 
     # Perform unauthenticated requests.
     write("Unauthenticated requests\n")
-    _, resp = browser.call('/_api/health', csrf=False)
+    _, resp = browser.json('/_api/health', csrf=False)
     equal(o, resp, {'auth': False}, "wsgi: Unauthenticated health")
 
     # Perform the initial login flow via a token= URL.
     write("Initial login flow\n")
-    browser.call('/_api/auth/token', {},
+    browser.json('/_api/auth/token', {},
                  headers={'Authorization': 'Bearer admin'})
 
     # Perform authenticated requests.
     write("Authenticated requests\n")
-    _, resp = browser.call('/_api/health', {})
+    _, resp = browser.json('/_api/health', {})
     equal(o, resp, {'auth': True}, "wsgi: Authenticated health")
 
     # Log out.
     write("Logout\n")
-    browser.call('/_api/auth/logout', {})
-    _, resp = browser.call('/_api/health', csrf=False)
+    browser.json('/_api/auth/logout', {})
+    _, resp = browser.json('/_api/health', csrf=False)
     equal(o, resp, {'auth': False}, "wsgi: Post-logout health")
 
 
@@ -518,15 +518,15 @@ async def exercise_server_async(write, opts, browser):
     # Perform unauthenticated requests.
     write("Unauthenticated requests\n")
     async with asyncio.timeout(30), browser.connect() as conn:
-        resp = await conn.call('/health', {})
+        resp = await conn.unary('/health', {})
         equal(o, resp, {'auth': False}, "ws: Unauthenticated health")
-        resp = await conn.call('/auth/info', {})
+        resp = await conn.unary('/auth/info', {})
         equal(o, resp, {'issuers': []}, "ws: Authentication info")
 
         # Perform the OIDC login flow.
         write("OIDC login flow\n")
         cnonce = secrets.token_urlsafe(33)
-        resp = await conn.call('/auth/login',
+        resp = await conn.unary('/auth/login',
                                {'issuer': 'local:admin', 'cnonce': cnonce,
                                 'href': f'{browser.base}/index.html'})
     m, _ = browser.fetch(resp['redirect'])
@@ -537,14 +537,14 @@ async def exercise_server_async(write, opts, browser):
     # Perform authenticated requests.
     write("Authenticated requests\n")
     async with asyncio.timeout(30), browser.connect() as conn:
-        resp = await conn.call('/health', {})
+        resp = await conn.unary('/health', {})
         equal(o, resp, {'auth': True}, "ws: Authenticated health")
-        resp = await conn.call('/auth/info', {})
+        resp = await conn.unary('/auth/info', {})
         equal(o, resp, {'issuers': [], 'logins': []}, "ws: Authentication info")
 
     # Log out.
     write("Logout\n")
-    browser.call('/_api/auth/logout', {})
+    browser.json('/_api/auth/logout', {})
     async with asyncio.timeout(30), browser.connect() as conn:
-        resp = await conn.call('/health', {})
+        resp = await conn.unary('/health', {})
         equal(o, resp, {'auth': False}, "ws: Post-logout health")

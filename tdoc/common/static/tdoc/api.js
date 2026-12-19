@@ -59,7 +59,7 @@ function removeToken() {
 ${_hasToken}=; ${domainAttr}max-age=0; path=/; samesite=Strict; secure`;
 }
 
-export function http(path, opts) {
+export function json(path, opts) {
     return core.fetchJson(`${url}${path}`, {
         credentials: 'include',
         ...opts,
@@ -524,7 +524,7 @@ class Auth extends EventTarget {
     }
 
     async token(token) {
-        return await http('/auth/token', {token});
+        return await json('/auth/token', {token});
     }
 
     async info() {
@@ -544,7 +544,7 @@ class Auth extends EventTarget {
     }
 
     async logout() {
-        try { await http('/auth/logout'); } catch (e) {}
+        try { await json('/auth/logout'); } catch (e) {}
         removeToken();
         this.user.set(undefined);
     }
