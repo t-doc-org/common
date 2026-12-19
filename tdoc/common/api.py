@@ -221,35 +221,6 @@ class Api:
         ctx.respond(http.OK, headers)
         return [out]
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('editor', require_authn=True)
-    @context.tags.add('ep:editor')
-    def wsgi_editor(self, ctx, req):
-        origin = ctx.required_origin
-        instance = f'u:{ctx.user:016x}'
-        if editor := req.get('init'):
-            with self.store.read() as db:
-                version, text = db.editors.text(origin, editor, instance)
-                return {'version': version, 'text': text, 'instance': instance}
-        elif editor := req.get('pull'):
-            with self.store.read() as db:
-                version = ctx.arg(req, 'version')
-                initial_text, updates = db.editors.pull(origin, editor,
-                                                        instance, version)
-            resp = {'updates': updates}
-            if initial_text is not None: resp['initial_text'] = initial_text
-            return resp
-        elif editor := req.get('push'):
-            version, client, updates, text = ctx.args(
-                req, 'version', 'client', 'updates', 'text')
-            initial_text = req.get('initial_text')
-            with self.store.write as db:
-                success = db.editors.push(
-                    origin, editor, instance, version, client,
-                    updates, text, ctx.user, initial_text)
-            return {'success': success}
-        raise http.Error(http.BAD_REQUEST)
-
     @ws.unary('editor', require_authn=True, tags='ep:editor')
     async def ws_editor(self, ctx, req):
         origin = ctx.required_origin
@@ -295,40 +266,6 @@ class Api:
         for i, (dt, us) in enumerate(updates):
             await ctx.send({'t': dt.timestamp(), 'u': us}, final=i == last)
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('poll')
-    @context.tags.add('ep:poll')
-    def wsgi_poll(self, ctx, req):
-        origin = ctx.required_origin
-        with self.store.write as db:
-            if polls := req.get('open'):
-                ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                for poll in polls:
-                    mode = ctx.arg(poll, 'mode',
-                                   lambda v: v in ('single', 'multi'))
-                    expires = None if (exp := poll.get('exp')) is None \
-                              else time.time_ns() + exp * 1_000_000
-                    db.polls.open(origin, ctx.arg(poll, 'id'), mode,
-                                  ctx.arg(poll, 'answers'), expires)
-            if ids := req.get('close'):
-                ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                db.polls.close(origin, ids)
-            if ids := req.get('results'):
-                ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                db.polls.results(origin, ids, ctx.arg(req, 'value'))
-            if ids := req.get('solutions'):
-                ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                db.polls.solutions(origin, ids, ctx.arg(req, 'value'))
-            if ids := req.get('clear'):
-                ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                db.polls.clear(origin, ids)
-            if 'vote' in req:
-                id, answer, vote = ctx.args(req, 'id', 'answer', 'vote')
-                if (voter := voter_id(ctx)) is None:
-                    raise http.Error(http.BAD_REQUEST)
-                db.polls.vote(origin, id, voter, answer, vote)
-        return {}
-
     @ws.unary('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):
         origin = ctx.required_origin
@@ -362,24 +299,6 @@ class Api:
                     db.polls.vote(origin, id, voter, answer, vote)
         return {}
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('repo', require_authn=True)
-    @context.tags.add('ep:repo')
-    def wsgi_repo(self, ctx, req):
-        if req.get('info'):
-            with self.store.read() as db:
-                enabled, prefix = db.repo.auth(ctx.user)
-            return {'user': f'0x{ctx.user:016x}', 'enabled': enabled,
-                    'prefix': prefix}
-        if req.get('reset'):
-            with self.store.write as db:
-                if not db.repo.auth(ctx.user)[0]:
-                    raise http.Error(http.FORBIDDEN)
-                rounds = self.config.get('repo.bcrypt_rounds', 10)
-                password = db.repo.new_password(ctx.user, rounds=rounds)
-            return {'user': f'0x{ctx.user:016x}', 'password': password}
-        raise http.Error(http.BAD_REQUEST)
-
     @ws.unary('repo', require_authn=True, tags='ep:repo')
     async def ws_repo(self, ctx, req):
         if req.get('info'):
@@ -398,18 +317,6 @@ class Api:
             return {'user': f'0x{ctx.user:016x}', 'password': password}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('solutions', require_authn=True)
-    @context.tags.add('ep:solutions')
-    def wsgi_solutions(self, ctx, req):
-        origin = ctx.required_origin
-        page = ctx.arg(req, 'page')
-        show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
-        with self.store.write as db:
-            ctx.check(self.has_perm(ctx, db, 'solutions:write'))
-            db.solutions.set_show(origin, page, show)
-        return {}
-
     @ws.unary('solutions', require_authn=True, tags='ep:solutions')
     async def ws_solutions(self, ctx, req):
         origin = ctx.required_origin
@@ -420,14 +327,6 @@ class Api:
                 ctx.check(self.has_perm(ctx, db, 'solutions:write'))
                 db.solutions.set_show(origin, page, show)
         return {}
-
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('user', require_authn=True)
-    @context.tags.add('ep:user')
-    def wsgi_user(self, ctx, req):
-        origin = ctx.required_origin
-        with self.store.read() as db: info = db.users.info(origin, ctx.user)
-        return info
 
     @ws.unary('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
@@ -1020,28 +919,6 @@ class OidcAuthApi:
         if (v := id_token.get('name')) is not None: return v
         return f'sub:{id_token['sub']}'
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('info')
-    @context.tags.add('ep:auth/info')
-    def wsgi_info(self, ctx, req):
-        resp = {'issuers': [{'issuer': i, 'label': icfg.get('label', i)}
-                            for i, icfg in self.issuers.items()]}
-        if ctx.user is not None:
-            resp['logins'] = logins = []
-            with self.api.store.read() as db:
-                for id_token, updated in db.oidc.logins(ctx.user):
-                    if (icfg := self.token_issuer(id_token)) is None: continue
-                    name = self.token_name(id_token)
-                    logins.append({
-                        'name': name,
-                        'issuer': icfg['label'],
-                        'updated': updated.timestamp(),
-                        'iss': id_token['iss'],
-                        'sub': id_token['sub'],
-                    })
-            logins.sort(key=lambda i: (i['name'], i['issuer']))
-        return resp
-
     @ws.unary('info', tags='ep:auth/info')
     async def ws_info(self, ctx, req):
         resp = {'issuers': [{'issuer': i, 'label': icfg.get('label', i)}
@@ -1064,26 +941,6 @@ class OidcAuthApi:
                 logins.sort(key=lambda i: (i['name'], i['issuer']))
         return resp
 
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('update', require_authn=True)
-    @context.tags.add('ep:auth/update')
-    def wsgi_update(self, ctx, req):
-        if remove := req.get('remove'):
-            iss, sub = ctx.args(remove, 'iss', 'sub')
-            with self.api.store.write as db:
-                id_token = db.oidc.remove_login(ctx.user, iss, sub)
-                count = sum(1 for it, _ in db.oidc.logins(ctx.user)
-                            if self.token_issuer(it) is not None)
-                if count < 1:
-                    raise http.Error(http.FORBIDDEN,
-                                     "At least one login is required")
-            if id_token is not None:
-                _log.info("User 0x%(user)016x removed login %(name)s",
-                          user=ctx.user, name=self.token_name(id_token),
-                          iss=id_token['iss'], sub=id_token['sub'],
-                          event='oidc:login:remove')
-        return {}
-
     @ws.unary('update', require_authn=True, tags='ep:auth/update')
     async def ws_update(self, ctx, req):
         if remove := req.get('remove'):
@@ -1105,7 +962,7 @@ class OidcAuthApi:
 
     @wsgi.json_endpoint('token')
     def wsgi_token(self, ctx, req):
-        return {}  # The token is set in Api.connected_ws().
+        return {}  # The token is set in Api.pre_wsgi().
 
     def get_key(self, disc, token):
         header = jwt.get_unverified_header(token)
@@ -1137,50 +994,6 @@ class OidcAuthApi:
         if (tid := id_token.get('tid')) is not None:
             if iss == issuer.replace('{tenantid}', tid): return
         raise Exception("Invalid issuer")
-
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('login')
-    @context.tags.add('ep:auth/login')
-    def wsgi_login(self, ctx, req):
-        token = ctx.token
-        redirect_uri = f'{ctx.server_origin}{self.base_path}/redirect'
-        issuer, cnonce, href = ctx.args(req, 'issuer', 'cnonce', 'href')
-        if (href_origin := http.origin(href)) != ctx.origin:
-            raise http.Error(http.BAD_REQUEST, "Origin mismatch: href")
-        state_id = secrets.token_urlsafe()
-        state = {'cnonce': cnonce, 'href': href}
-        query = {'state': state_id}
-        if ctx.local and issuer.startswith('local:'):
-            # Handle "log in as" in local mode.
-            if href_origin != http.origin(redirect_uri):
-                raise http.Error(http.BAD_REQUEST)
-            with self.api.store.read() as db:
-                try:
-                    uid = db.users.uid(issuer[6:])
-                except Exception as e:
-                    raise http.Error(http.BAD_REQUEST, str(e))
-            state.update(login_as=str(uid))
-            url = redirect_uri
-        else:
-            # Handle OIDC login.
-            icfg, disc = self.issuer(issuer)
-            if icfg is None: raise http.Error(http.BAD_REQUEST)
-            nonce = secrets.token_urlsafe()
-            # Create the PKCE challenge as per RFC7636
-            # <https://datatracker.ietf.org/doc/html/rfc7636>.
-            verifier = secrets.token_urlsafe(32)
-            challenge = base64.urlsafe_b64encode(hashlib.sha256(
-                verifier.encode('ascii')).digest()).decode('ascii').rstrip('=')
-            state.update(issuer=issuer, nonce=nonce, verifier=verifier,
-                         user=ctx.user, token=token)
-            url = disc['authorization_endpoint']
-            query.update(client_id=icfg['client_id'], code_challenge=challenge,
-                         code_challenge_method='S256', nonce=nonce,
-                         prompt='select_account', redirect_uri=redirect_uri,
-                         response_type='code', scope='openid profile email')
-        with self.api.store.write as db:
-            db.oidc.create_state(state_id, state)
-        return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
     @ws.unary('login', tags='ep:auth/login')
     async def ws_login(self, ctx, req):

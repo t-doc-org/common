@@ -230,8 +230,9 @@ class Connection(client.ClientConnection):
         self.rid += 1
         await self.send(req)
         resp = await self.recv()
-        assert resp.pop('$Z') == 1
         assert resp.pop('$I') == req['$I']
+        # TODO: Raise exception if $E is present
+        assert resp.pop('$Z') == 1
         return resp
 
 
@@ -493,8 +494,6 @@ def exercise_server(write, opts, browser):
     write("Unauthenticated requests\n")
     _, resp = browser.call('/_api/health', csrf=False)
     equal(o, resp, {'auth': False}, "wsgi: Unauthenticated health")
-    _, resp = browser.call('/_api/auth/info', {})
-    equal(o, resp, {'issuers': []}, "wsgi: Authentication info")
 
     # Perform the initial login flow via a token= URL.
     write("Initial login flow\n")
@@ -505,8 +504,6 @@ def exercise_server(write, opts, browser):
     write("Authenticated requests\n")
     _, resp = browser.call('/_api/health', {})
     equal(o, resp, {'auth': True}, "wsgi: Authenticated health")
-    _, resp = browser.call('/_api/auth/info', {})
-    equal(o, resp, {'issuers': [], 'logins': []}, "wsgi: Authentication info")
 
     # Log out.
     write("Logout\n")
@@ -526,13 +523,12 @@ async def exercise_server_async(write, opts, browser):
         resp = await conn.call('/auth/info', {})
         equal(o, resp, {'issuers': []}, "ws: Authentication info")
 
-    # Perform the OIDC login flow.
-    write("OIDC login flow\n")
-    cnonce = secrets.token_urlsafe(33)
-    _, resp = browser.call('/_api/auth/login',
-                           {'issuer': 'local:admin', 'cnonce': cnonce,
-                            'href': f'{browser.base}/index.html'},
-                           headers={'Origin': browser.base})
+        # Perform the OIDC login flow.
+        write("OIDC login flow\n")
+        cnonce = secrets.token_urlsafe(33)
+        resp = await conn.call('/auth/login',
+                               {'issuer': 'local:admin', 'cnonce': cnonce,
+                                'href': f'{browser.base}/index.html'})
     m, _ = browser.fetch(resp['redirect'])
     equal(o, m.url, f'{browser.base}/index.html#?auth={cnonce}',
           "ws: Redirect URL")
