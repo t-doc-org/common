@@ -1,5 +1,5 @@
 [python]
-minimum = "3.13"
+minimum = "3.14"
 recommend = "3.14.10"
 
 [run]
