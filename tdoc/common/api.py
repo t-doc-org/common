@@ -353,11 +353,11 @@ class EventsApi:
         self.config = config
         self.exec = self.odb = None
         self.db_affinity = config.get('observable_db_affinity', 'none')
+        self._stopping = False
+        self._watcher_tasks = set()
         self.lock = threading.Lock()
-        self.observables = {}
-        self.watchers = {}
-        self._stop_watchers = False
         self._last_watcher = None
+        self.observables = {}
 
     def endpoints(self, disp):
         yield from http.endpoints(self)
@@ -374,18 +374,21 @@ class EventsApi:
         return self
 
     def __exit__(self, typ, value, tb):
-        with self.lock:
-            self._stop_watchers = True
-            watchers = list(self.watchers.values())
-        for w in watchers: w.stop()
+        async def stop():
+            self._stopping = True
+            for t in (tasks := self._watcher_tasks): t.cancel()
+            if tasks: await asyncio.wait(tasks)
+        self.api.aio.call(stop()).result()
         self.on_exit.close()
 
-    def add_observable(self, obs):
+    def add_observable(self, name, data):
+        obs = ValueObservable(self, name, data)
         with self.lock:
             if (o := self.observables.get(obs.key)) is not None:
                 event_observables.labels(o.name).dec()
             self.observables[obs.key] = obs
             event_observables.labels(obs.name).inc()
+        return obs
 
     def remove_observable(self, obs):
         with self.lock:
@@ -401,7 +404,7 @@ class EventsApi:
             if (obs := self.observables.get(key)) is not None:
                 if not obs.stopping: return obs
             if cls is not None:
-                new_obs = cls(key, req, self)
+                new_obs = cls(self, key, req)
                 if obs is not None:
                     event_observables.labels(obs.name).dec()
                 self.observables[new_obs.key] = new_obs
@@ -413,80 +416,20 @@ class EventsApi:
     def last_watcher(self):
         with self.lock: return self._last_watcher
 
-    @contextlib.contextmanager
-    def watcher(self):
-        with Watcher() as watcher:
-            sid = secrets.token_urlsafe(8)
-            with self.lock:
-                if self._stop_watchers:
-                    raise http.Error(http.REQUEST_TIMEOUT)
-                while sid in self.watchers:
-                    sid = secrets.token_urlsafe(8)
-                watcher.sid = sid
-                self.watchers[sid] = watcher
-                self._last_watcher = None
-            try:
-                yield watcher
-            finally:
-                with self.lock:
-                    del self.watchers[sid]
-                    if not self.watchers:
-                        self._last_watcher = time.time_ns()
-
-    # TODO(1.3): Remove
-    @wsgi.endpoint('watch', methods=http.POST, refresh_token=True)
-    def wsgi_watch(self, ctx):
-        req = ctx.json
-        with self.watcher() as watcher:
-            ctx.respond(http.OK, [
-                ('Cache-Control', 'no-store'),
-                ('Content-Type', 'text/plain; charset=utf-8'),
-            ])
-            resp = {'sid': watcher.sid}
-            if failed := self.watch(watcher, req.get('add', []), ctx):
-                resp['failed'] = failed
-            yield util.to_json(resp).encode() + b'\n'
-            yield from watcher
-
-    # TODO(1.3): Remove
-    @wsgi.json_endpoint('sub')
-    def wsgi_sub(self, ctx, req):
-        sid = ctx.arg(req, 'sid')
-        with self.lock: watcher = self.watchers.get(sid)
-        if watcher is None:
-            raise http.Error(http.BAD_REQUEST, "Unknown stream ID")
-        resp = {}
-        for wid in req.get('remove', []): watcher.unwatch(wid)
-        if failed := self.watch(watcher, req.get('add', []), ctx):
-            resp['failed'] = failed
-        return resp
-
-    def watch(self, watcher, adds, ctx):
-        failed = []
-        for add in adds:
-            if (wid := add.get('wid')) is None: continue
-            try:
-                watcher.watch(wid, self.find_observable(add['req'], ctx))
-            except Exception:
-                failed.append(wid)
-        return failed
-
     @ws.stream('watch', kind='stream:long')
     async def ws_watch(self, ctx):
-        async with util.TaskGroup(first_exc=True) as workers:
-            with AsyncWatcher() as watcher:
-                with self.lock:
-                    if self._stop_watchers: raise ws.Error(ws.CANCELLED)
-                    self.watchers[watcher] = watcher
-                    self._last_watcher = None
-                try:
+        if self._stopping: raise ws.Error(ws.CANCELLED)
+        with self.lock: self._last_watcher = None
+        self._watcher_tasks.add(task := asyncio.current_task())
+        try:
+            async with util.TaskGroup(first_exc=True) as workers:
+                with AsyncWatcher() as watcher:
                     workers.create_task(self.subscribe(ctx, watcher))
                     async for ev in watcher: await ctx.send(ev)
-                finally:
-                    with self.lock:
-                        del self.watchers[watcher]
-                        if not self.watchers:
-                            self._last_watcher = time.time_ns()
+        finally:
+            self._watcher_tasks.remove(task)
+            if not self._watcher_tasks:
+                with self.lock: self._last_watcher = time.time_ns()
 
     async def subscribe(self, ctx, watcher):
         async for req in ctx.reqs:
@@ -496,7 +439,7 @@ class EventsApi:
                 if (wid := add.get('wid')) is None: continue
                 try:
                     obs = self.find_observable(add['req'], ctx)
-                    await watcher.watch(wid, obs)
+                    watcher.watch(wid, obs)
                 except Exception:
                     failed.append(wid)
             if failed: await ctx.send({'failed': failed})
@@ -504,36 +447,21 @@ class EventsApi:
 
 class AsyncWatcher:
     def __init__(self):
-        self.loop = asyncio.get_running_loop()
         self.watches = {}
-        self.lock = asyncio.Condition()
         self.queue = {}  # Use a dict to keep insertion order
-        self._stop = False
-
-    def stop(self):
-        async def fn():
-            async with self.lock:
-                self._stop = True
-                self.lock.notify()
-        # Don't wait for completion to avoid deadlocks.
-        asyncio.run_coroutine_threadsafe(fn(), self.loop)
+        self.poke = asyncio.Event()
 
     def notify(self, wid):
-        async def fn():
-            async with self.lock:
-                self.queue[wid] = 0
-                self.lock.notify()
-        # Don't wait for completion to avoid deadlocks.
-        asyncio.run_coroutine_threadsafe(fn(), self.loop)
+        self.queue[wid] = 0
+        self.poke.set()
 
     async def __aiter__(self):
-        queue = self.queue
-        cond = lambda: self._stop or queue
+        poke, queue = self.poke, self.queue
         while True:
-            async with self.lock:
-                await self.lock.wait_for(cond)
-                if self._stop: return
-                queue.pop(wid := next(iter(queue)))
+            while not queue:
+                await poke.wait()
+                poke.clear()
+            queue.pop(wid := next(iter(queue)))
             if (obs := self.watches.get(wid)) is None: continue
             if (data := obs.data) is None: continue
             event_watcher_notifications.labels(obs.name).inc()
@@ -545,73 +473,16 @@ class AsyncWatcher:
         for wid, obs in self.watches.items(): obs.unwatch(self, wid)
         self.watches = {}
 
-    async def watch(self, wid, obs):
+    def watch(self, wid, obs):
         if wid in self.watches: return
         self.watches[wid] = obs
-        async with self.lock:
-            self.queue[wid] = 0
-            self.lock.notify()
+        self.notify(wid)
         event_observable_notifications.labels(obs.name, 'unicast').inc()
         obs.watch(self, wid)
 
     def unwatch(self, wid):
         if (obs := self.watches.pop(wid, None)) is not None:
             obs.unwatch(self, wid)
-
-
-class Watcher:
-    def __init__(self):
-        self.lock = threading.Condition()
-        self.watches = {}
-        self.queue = {}  # Use a dict to keep insertion order
-        self._stop = False
-
-    def stop(self):
-        with self.lock:
-            self._stop = True
-            self.lock.notify()
-
-    def notify(self, wid):
-        with self.lock:
-            self.queue[wid] = 0
-            self.lock.notify()
-
-    def __iter__(self):
-        queue = self.queue
-        cond = lambda: self._stop or queue
-        while True:
-            with self.lock:
-                if not self.lock.wait_for(cond, timeout=1):
-                    yield b'\n'
-                    continue
-                if self._stop: return
-                queue.pop(wid := next(iter(queue)))
-                if (obs := self.watches.get(wid)) is None: continue
-            if (data := obs.data) is None: continue
-            event_watcher_notifications.labels(obs.name).inc()
-            yield b'{"wid":%d,"data":' % wid
-            yield util.to_json(data).encode()
-            yield b'}\n'
-
-    def __enter__(self): return self
-
-    def __exit__(self, typ, value, tb):
-        with self.lock:
-            watches, self.watches = self.watches, {}
-        for wid, obs in watches.items(): obs.unwatch(self, wid)
-
-    def watch(self, wid, obs):
-        with self.lock:
-            if wid in self.watches: return
-            self.watches[wid] = obs
-            self.queue[wid] = 0
-            self.lock.notify()
-        event_observable_notifications.labels(obs.name, 'unicast').inc()
-        obs.watch(self, wid)
-
-    def unwatch(self, wid):
-        with self.lock: obs = self.watches.pop(wid, None)
-        if obs is not None: obs.unwatch(self, wid)
 
 
 class ReqAttr:
@@ -644,50 +515,44 @@ class Observable:
     def hash(req):
         return hashlib.sha256(util.to_json_sorted(req).encode()).digest()
 
-    def __init__(self, key, req, data=None):
+    def __init__(self, events, key, req, data=None):
+        self.events = events
         self.key = key
         self.req = req
-        self.lock = threading.Condition(threading.Lock())
-        self._data = data
+        self.data = data
         self.watches = set()
 
-    @property
-    def data(self):
-        with self.lock: return self._data
-
     def set(self, data):
-        with self.lock: self.set_locked(data)
-
-    def set_locked(self, data):
-        if data == self._data: return
-        self._data = data
+        if data == self.data: return
+        self.data = data
         for watcher, wid in self.watches: watcher.notify(wid)
         event_observable_notifications.labels(self.name, 'broadcast').inc()
 
+    def set_sync(self, data):
+        self.events.api.aio.call_soon(self.set, data)
+
     stopping = False
 
-    def stop_locked(self): pass
+    def stop(self): pass
 
     def watch(self, watcher, wid):
         key = (watcher, wid)
-        with self.lock:
-            if key in self.watches: return
-            self.watches.add(key)
-            event_watches.labels(self.name).inc()
+        if key in self.watches: return
+        self.watches.add(key)
+        event_watches.labels(self.name).inc()
 
     def unwatch(self, watcher, wid):
         key = (watcher, wid)
-        with self.lock:
-            if key not in self.watches: return
-            self.watches.discard(key)
-            event_watches.labels(self.name).dec()
-            if not self.watches: self.stop_locked()
+        if key not in self.watches: return
+        self.watches.discard(key)
+        event_watches.labels(self.name).dec()
+        if not self.watches: self.stop()
 
 
 class ValueObservable(Observable):
-    def __init__(self, name, data):
+    def __init__(self, events, name, data):
         req = {'name': name}
-        super().__init__(self.hash(req), req, data)
+        super().__init__(events, self.hash(req), req, data)
 
 
 class DynObservable(Observable):
@@ -700,10 +565,6 @@ class DynObservable(Observable):
 
     @classmethod
     def lookup(cls, name): return cls._observables.get(name)
-
-    def __init__(self, key, req, events, data=None):
-        super().__init__(key, req, data)
-        self.events = events
 
     def unwatch(self, watcher, wid):
         super().unwatch(watcher, wid)
@@ -732,26 +593,19 @@ def limit_interval(interval, burst=1):
 
 
 class DbObservable(DynObservable):
-    def __init__(self, key, req, events, data=None, limit=None):
-        super().__init__(key, req, events, data)
+    def __init__(self, events, key, req, data=None, limit=None):
+        super().__init__(events, key, req, data)
         self._affinity = self.key if (a := events.db_affinity) == 'instance' \
                          else self.name.encode() if a == 'type' \
                          else None
         self._limit = limit if limit is not None else limit_interval(1, burst=4)
-        self._stopping = False
-        # TODO: Call directly once WSGI watching is gone
-        self._poller = events.api.aio.create_task(
+        self._poller = asyncio.create_task(
             self.poll(), name=f'obs:{self.key.hex()}',
             context=contextvars.Context())
 
-    @property
-    def stopping(self):
-        with self.lock: return self._stopping
-
-    def stop_locked(self):
-        self._stopping = True
-        # TODO: Call directly once WSGI watching is gone
-        self.events.api.aio.cancel_task(self._poller)
+    def stop(self):
+        self.stopping = True
+        self._poller.cancel()
 
     def wake_keys(self): return None
 
@@ -780,14 +634,13 @@ class DbObservable(DynObservable):
                             queried = True
                         except Exception:
                             _log.exception("Query exception", event='obs:error')
-                        if queried:
-                            with self.lock: self.set_locked(data)
+                        if queried: self.set(data)
                         await waker.wait(until)
         except Exception:
             _log.exception("Uncaught exception", event='obs:exception',
                            cls=self.__class__.__name__)
         finally:
-            with self.lock: self._stopping = True
+            self.stopping = True
             self.remove()
             _log.debug("End: %(name)s", event='obs:end', name=self.name)
             context.ctx.reset(token)

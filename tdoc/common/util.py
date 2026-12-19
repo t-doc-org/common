@@ -472,8 +472,8 @@ class AioThread(threading.Thread):
     def call(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self.__loop)
 
-    def call_soon(self, fn):
-        self.__loop.call_soon_threadsafe(fn)
+    def call_soon(self, fn, *args):
+        self.__loop.call_soon_threadsafe(fn, *args)
 
     def create_task(self, *args, **kwargs):
         if threading.current_thread() is self:

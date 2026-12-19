@@ -391,10 +391,8 @@ class Application:
         self.opened = False
 
         self.build_mtime = None
-        self.build = api.ValueObservable('build', None)
-        self.api.events.add_observable(self.build)
-        self.build_status = api.ValueObservable('build/status', {})
-        self.api.events.add_observable(self.build_status)
+        self.build = self.api.events.add_observable('build', None)
+        self.build_status = self.api.events.add_observable('build/status', {})
 
         self.incoming = None
 
@@ -460,7 +458,7 @@ class Application:
                 self.opts.stderr.write(
                     "\nSource change detected, rebuilding\n")
             prev_mtime = mtime
-            self.build_status.set({'status': 'building'})
+            self.build_status.set_sync({'status': 'building'})
             incoming = self.check_incoming()
             unknown = self.check_unknown()
             status = BuildStatus()
@@ -469,7 +467,7 @@ class Application:
                 with self.lock:
                     self.build_mtime = mtime
                     self.directory = self.build_dir(mtime) / 'html'
-                self.build.set(str(mtime))
+                self.build.set_sync(str(mtime))
                 self.print_serving()
                 if build_mtime is not None:
                     self.remove(self.build_dir(build_mtime))
@@ -494,7 +492,7 @@ build.</p><p><b>Reason:</b> {esc(str(e))}</p>""")
             self.render_upgrade(status)
             self.render_python_upgrade(status)
             status.normalize()
-            self.build_status.set(status)
+            self.build_status.set_sync(status)
             prev = time.time_ns()
         if build_mtime is not None: self.remove(self.build_dir(build_mtime))
         self.remove(build_next)
