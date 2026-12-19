@@ -11,7 +11,6 @@ import threading
 import time
 
 import prometheus_client as pc
-import xxhash
 
 from . import context, metrics, util
 
@@ -194,7 +193,6 @@ class ConnectionPool:
         self.cache = config.get('cache', 'private')
         self.per_thread = config.get('per_thread', False)
         if self.per_thread: self._local = PoolLocal()
-        self.affinity_pools = config.get('affinity_pools', 64)
         self.kwargs = kwargs
         self.lock = threading.Lock()
         self.pools = collections.defaultdict(list)
@@ -205,7 +203,7 @@ class ConnectionPool:
         for pool in pools.values():
             for db in pool: db.close()
 
-    def get(self, affinity=None):
+    def get(self):
         if self.per_thread and (th := threading.current_thread()).tdoc_in_pool:
             if (db := self._local.db) is None:
                 db = self._local.db = self.database._connect(
@@ -213,14 +211,10 @@ class ConnectionPool:
                     **self.kwargs)
                 th.context.on_exit(db.close)
             return db
-        if affinity is not None and (ap := self.affinity_pools) > 0:
-            key = f'A{xxhash.xxh3_64_intdigest(affinity) % ap:x}'
-        else:
-            key = '@'
         with self.lock:
-            if (pools := self.pools) and (pool := pools.get(key)):
+            if (pools := self.pools) and (pool := pools.get('@')):
                 return pool.pop()
-        return self.database._connect(cache=self.cache, pool=key, **self.kwargs)
+        return self.database._connect(cache=self.cache, pool='@', **self.kwargs)
 
     def release(self, db):
         if db.pool == '@t': return
@@ -342,8 +336,8 @@ class Database:
         return db
 
     @contextlib.contextmanager
-    def read(self, affinity=None):
-        rdb = self._read_pool.get(affinity)
+    def read(self):
+        rdb = self._read_pool.get()
         try:
             with rdb as db: yield db
         finally:

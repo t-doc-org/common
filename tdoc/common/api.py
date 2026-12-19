@@ -596,9 +596,6 @@ def limit_interval(interval, burst=1):
 class DbObservable(DynObservable):
     def __init__(self, events, key, req, data=None, limit=None):
         super().__init__(events, key, req, data)
-        self._affinity = self.key if (a := events.db_affinity) == 'instance' \
-                         else self.name.encode() if a == 'type' \
-                         else None
         self._limit = limit if limit is not None else limit_interval(1, burst=4)
         self._poller = asyncio.create_task(
             self.poll(), name=f'obs:{self.key.hex()}',
@@ -630,7 +627,7 @@ class DbObservable(DynObservable):
                         queried, until = False, None
                         try:
                             async with util.in_thread(self.events.exec):
-                                with (pdb or store.read(self._affinity)) as db:
+                                with (pdb or store.read()) as db:
                                     data, until = self.query(db)
                             queried = True
                         except Exception:
