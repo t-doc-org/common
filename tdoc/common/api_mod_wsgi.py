@@ -53,6 +53,7 @@ def application(site_repo, events_level=logs.NOTSET):
     # Set up the request dispatcher.
     disp = http.Dispatcher()
     disp.add(app.endpoints(disp))
+    disp['wsgi'].pre(lambda c, e: util.thread_in_pool())
 
     # Set up the websocket server.
     scheme = dep.get('scheme', 'https')

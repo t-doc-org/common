@@ -367,7 +367,8 @@ class EventsApi:
         if (size := self.config.get('thread_pool', 0)) > 0:
             self.exec = self.on_exit.enter_context(
                 futures.ThreadPoolExecutor(max_workers=size,
-                                           thread_name_prefix='events'))
+                                           thread_name_prefix='events',
+                                           initializer=util.thread_in_pool))
         if self.db_affinity == 'single' and size == 1:
             self.odb = self.on_exit.enter_context(
                 self.api.store.connect(mode='ro'))

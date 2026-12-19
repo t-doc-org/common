@@ -184,10 +184,16 @@ class ConnNamespace:
     def __getattr__(self, name): return getattr(self.db, name)
 
 
+class PoolLocal(threading.local):
+    def __init__(self): self.db = None
+
+
 class ConnectionPool:
     def __init__(self, database, config, **kwargs):
         self.database = database
         self.cache = config.get('cache', 'private')
+        self.per_thread = config.get('per_thread', False)
+        if self.per_thread: self._local = PoolLocal()
         self.affinity_pools = config.get('affinity_pools', 64)
         self.kwargs = kwargs
         self.lock = threading.Lock()
@@ -200,6 +206,13 @@ class ConnectionPool:
             for db in pool: db.close()
 
     def get(self, affinity=None):
+        if self.per_thread and (th := threading.current_thread()).tdoc_in_pool:
+            if (db := self._local.db) is None:
+                db = self._local.db = self.database._connect(
+                    cache=self.cache, pool='@t', thread_local=True,
+                    **self.kwargs)
+                th.context.on_exit(db.close)
+            return db
         if affinity is not None and (ap := self.affinity_pools) > 0:
             key = f'A{xxhash.xxh3_64_intdigest(affinity) % ap:x}'
         else:
@@ -210,6 +223,7 @@ class ConnectionPool:
         return self.database._connect(cache=self.cache, pool=key, **self.kwargs)
 
     def release(self, db):
+        if db.pool == '@t': return
         with self.lock:
             if (pools := self.pools) is not None:
                 pools[db.pool].append(db)
@@ -302,7 +316,7 @@ class Database:
         return contextlib.closing(self._connect(**kwargs))
 
     def _connect(self, *, mode, path=False, isolation_level=None,
-                 cache='private', pool=''):
+                 cache='private', pool='', thread_local=False):
         if path is False: path = self.path
         if isolation_level is None: isolation_level = self.write_isolation_level
         uri = f'{path.as_uri()}?mode={mode}&cache={cache}' if path is not None \
@@ -315,7 +329,7 @@ class Database:
                              cached_statements=self.cached_statements,
                              factory=factory, autocommit=True,
                              isolation_level=isolation_level,
-                             check_same_thread=False, database=self,
+                             check_same_thread=thread_local, database=self,
                              mode=mode[:2], pool=pool)
         with db.cursor() as cur:
             cur.update("pragma journal_mode = wal")
