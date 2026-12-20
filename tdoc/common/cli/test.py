@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio
-from concurrent import futures
 from http import cookiejar
 import io
 import json
@@ -107,7 +106,7 @@ def cmd_site(opts):
         else:
             max_workers = opts.concurrency
         tasks = {}
-        with futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        with util.ThreadPoolExecutor(max_workers=max_workers) as ex:
             for repo in opts.repo:
                 def test(repo=repo):
                     prefix = label(repo)

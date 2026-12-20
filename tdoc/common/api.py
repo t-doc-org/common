@@ -4,7 +4,6 @@
 import asyncio
 import base64
 import collections
-from concurrent import futures
 import contextlib
 import contextvars
 import functools
@@ -366,9 +365,8 @@ class EventsApi:
         self.on_exit = contextlib.ExitStack()
         if (size := self.config.get('thread_pool', 0)) > 0:
             self.exec = self.on_exit.enter_context(
-                futures.ThreadPoolExecutor(max_workers=size,
-                                           thread_name_prefix='events',
-                                           initializer=util.thread_in_pool))
+                util.ThreadPoolExecutor(max_workers=size,
+                                        thread_name_prefix='events'))
         if self.db_affinity == 'single' and size == 1:
             self.odb = self.on_exit.enter_context(
                 self.api.store.connect(mode='ro'))

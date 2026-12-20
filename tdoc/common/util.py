@@ -417,45 +417,6 @@ def fetch_json(*args, **kwargs):
         return json.load(f, object_pairs_hook=Namespace)
 
 
-class ThreadContext:
-    __slots__ = ('_ctx', '_on_exit')
-
-    def __init__(self, ctx):
-        self._ctx = ctx
-        self._on_exit = []
-
-    def on_exit(self, fn):
-        self._on_exit.append(fn)
-
-    def run(self, fn):
-        def run():
-            try:
-                fn()
-            finally:
-                on_exit = self._on_exit
-                while on_exit: on_exit.pop()()
-        self._ctx.run(run)
-
-
-def _Thread_start(self):
-    if (ctx := self._context) is None:
-        # This mirrors the logic in Thread.start().
-        ctx = contextvars.copy_context() \
-              if sys.flags.thread_inherit_context else contextvars.Context()
-    self._context = self.context = ThreadContext(ctx)
-    _old_Thread_start(self)
-
-
-# Monkey-patch Thread.start() to wrap the context of every thread in
-# ThreadContext. This allows registering finalizers to be run when the thread
-# exits.
-if (_cnt := threading.active_count()) > 1:
-    sys.stderr.write(f"WARNING: {_cnt} active threads at startup\n")
-threading.Thread.tdoc_in_pool = False
-_old_Thread_start = threading.Thread.start
-threading.Thread.start = _Thread_start
-
-
 class Thread(threading.Thread):
     def __enter__(self):
         self.start()
@@ -465,7 +426,46 @@ class Thread(threading.Thread):
         self.join()
 
 
-def thread_in_pool(): threading.current_thread().tdoc_in_pool = True
+_worker_local = threading.local()
+def worker_context(): return _worker_local.__dict__.get('context')
+
+
+class WorkerContext:
+    __slots__ = ('initializer', 'initargs', '_on_exit')
+
+    @classmethod
+    def prepare(cls, initializer, initargs):
+        if initializer is not None and not callable(initializer):
+            raise TypeError("initializer must be a callable")
+        def create_context(): return cls(initializer, initargs)
+        def resolve_task(fn, args, kwargs): return (fn, args, kwargs)
+        return create_context, resolve_task
+
+    def __init__(self, initializer, initargs):
+        self.initializer = initializer
+        self.initargs = initargs
+        self._on_exit = []
+
+    def on_exit(self, fn):
+        self._on_exit.append(fn)
+
+    def initialize(self):
+        _worker_local.context = self
+        if self.initializer is not None: self.initializer(*self.initargs)
+
+    def finalize(self):
+        on_exit = self._on_exit
+        while on_exit: on_exit.pop()()
+
+    def run(self, task):
+        fn, args, kwargs = task
+        return fn(*args, **kwargs)
+
+
+class ThreadPoolExecutor(futures.ThreadPoolExecutor):
+    @classmethod
+    def prepare_context(cls, initializer, initargs):
+        return WorkerContext.prepare(initializer, initargs)
 
 
 class AioThread(threading.Thread):
@@ -499,9 +499,8 @@ class AioThread(threading.Thread):
         with asyncio.Runner() as runner:
             loop = runner.get_loop()
             loop.set_default_executor(
-                futures.ThreadPoolExecutor(max_workers=self.__executor_threads,
-                                           thread_name_prefix=self.name,
-                                           initializer=thread_in_pool))
+                ThreadPoolExecutor(max_workers=self.__executor_threads,
+                                   thread_name_prefix=self.name))
             with self.__lock: self.__loop = loop
             try:
                 return runner.run(self.__run())

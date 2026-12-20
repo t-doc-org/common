@@ -1,7 +1,6 @@
 # Copyright 2024 Remy Blank <remy@c-space.org>
 # SPDX-License-Identifier: MIT
 
-from concurrent import futures
 import contextlib
 import datetime
 import functools
@@ -54,7 +53,7 @@ def main(argv, stdin, stdout, stderr):
     aio_threads = opts.cfg.get('deployment.aio_threads')
     with util.AioThread(name='aio', stop_on_exit=True,
                         executor_threads=aio_threads) as aio, \
-            futures.ThreadPoolExecutor(thread_name_prefix='exec') as exec, \
+            util.ThreadPoolExecutor(thread_name_prefix='exec') as exec, \
             util.Timers(exec, _log) as timers, \
             logs.configure(config=opts.cfg.sub('logging'), level=logs.WARNING,
                            stderr=stderr, stream=True, aio=aio,

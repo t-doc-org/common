@@ -183,16 +183,12 @@ class ConnNamespace:
     def __getattr__(self, name): return getattr(self.db, name)
 
 
-class PoolLocal(threading.local):
-    def __init__(self): self.db = None
-
-
 class ConnectionPool:
     def __init__(self, database, config, **kwargs):
         self.database = database
         self.cache = config.get('cache', 'private')
-        self.per_thread = config.get('per_thread', False)
-        if self.per_thread: self._local = PoolLocal()
+        self.per_worker = config.get('per_worker', False)
+        if self.per_worker: self._local = threading.local()
         self.kwargs = kwargs
         self.lock = threading.Lock()
         self.pools = collections.defaultdict(list)
@@ -204,12 +200,12 @@ class ConnectionPool:
             for db in pool: db.close()
 
     def get(self):
-        if self.per_thread and (th := threading.current_thread()).tdoc_in_pool:
-            if (db := self._local.db) is None:
+        if self.per_worker and (wctx := util.worker_context()) is not None:
+            if (db := self._local.__dict__.get('db')) is None:
                 db = self._local.db = self.database._connect(
                     cache=self.cache, pool='@t', thread_local=True,
                     **self.kwargs)
-                th.context.on_exit(db.close)
+                wctx.on_exit(db.close)
             return db
         with self.lock:
             if (pools := self.pools) and (pool := pools.get('@')):
