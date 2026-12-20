@@ -203,17 +203,18 @@ class ConnectionPool:
         if self.per_worker and (wctx := util.worker_context()) is not None:
             if (db := self._local.__dict__.get('db')) is None:
                 db = self._local.db = self.database._connect(
-                    cache=self.cache, pool='@t', thread_local=True,
+                    cache=self.cache, pool='worker', thread_local=True,
                     **self.kwargs)
                 wctx.on_exit(db.close)
             return db
         with self.lock:
-            if (pools := self.pools) and (pool := pools.get('@')):
+            if (pools := self.pools) and (pool := pools.get('default')):
                 return pool.pop()
-        return self.database._connect(cache=self.cache, pool='@', **self.kwargs)
+        return self.database._connect(cache=self.cache, pool='default',
+                                      **self.kwargs)
 
     def release(self, db):
-        if db.pool == '@t': return
+        if db.pool == 'worker': return
         with self.lock:
             if (pools := self.pools) is not None:
                 pools[db.pool].append(db)
