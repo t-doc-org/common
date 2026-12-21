@@ -49,9 +49,9 @@ runs:
     - name: Install development packages
       if: ${{ inputs.dev-pkgs == 'true' }}
       shell: ${{ case(runner.os == 'Windows', 'pwsh', 'bash') }}
-      run: |
-        ${{ steps.python.outputs.python-path }} -P -m pip install \
-            --require-hashes --only-binary=:all: --no-deps \
+      run: >
+        ${{ steps.python.outputs.python-path }} -P -m pip install
+            --require-hashes --only-binary=:all: --no-deps
             --requirement=common/config/requirements/dev.req
     - name: Install packages (Linux)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Linux' }}
