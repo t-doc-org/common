@@ -12,7 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['${{ vars.RUNNER_LINUX }}', '${{ vars.RUNNER_WINDOWS }}']
+        os:
+          - '${{ vars.RUNNER_LINUX }}'
+          - '${{ vars.RUNNER_MACOS }}'
+          - '${{ vars.RUNNER_WINDOWS }}'
     runs-on: ${{ matrix.os }}
     steps:
       - name: Set up for running t-doc

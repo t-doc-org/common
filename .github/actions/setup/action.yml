@@ -84,6 +84,13 @@ runs:
             ttf-bitstream-vera \
             ttf-mscorefonts-installer \
             xournalpp
+    - name: Install packages (macOS)
+      if: ${{ inputs.build-sites == 'true' && runner.os == 'macOS' }}
+      shell: bash
+      run: >
+        brew install -y
+        graphviz
+        xournal++
     - name: Install packages (Windows)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
@@ -106,6 +113,7 @@ runs:
       shell: bash
       run: |
         echo "### OS"
+        uname -a
         cat /etc/os-release
         echo
         echo "### Packages"
@@ -119,6 +127,14 @@ runs:
           echo
           dpkg-query --listfiles graphviz
         fi
+    - name: Show system information (macOS)
+      if: ${{ runner.os == 'macOS' }}
+      shell: bash
+      run: |
+        echo "### OS"
+        uname -a
+        sw_vers
+        system_profiler SPHardwareDataType SPSoftwareDataType
     - name: Show system information (Windows)
       if: ${{ runner.os == 'Windows' }}
       shell: pwsh
