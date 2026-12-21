@@ -92,16 +92,16 @@ runs:
           graphviz
         V=1.3.8
         CKSUM=7d992ef097afd6db304cb9df70615e67f1a1de412e06f7dc8f907fcde3b7d6d7
-        curl --version
         curl -L --output xournalpp.dmg \
           https://github.com/xournalpp/xournalpp/releases/download/v${V}/xournalpp-${V}-macOS-ARM64.dmg
         echo "${CKSUM}  xournalpp.dmg" >xournalpp.dmg.sha256
         sha256sum -c xournalpp.dmg.sha256
         sudo hdiutil attach xournalpp.dmg
-        ls -l /Volumes
-        sudo cp -R /Volumes/xournalpp/Xournal++.app /Applications
+        ls -lR /Volumes/Xournal++
+        sudo cp -R /Volumes/Xournal++/Xournal++.app /Applications
         sudo xattr -c /Applications/Xournal++.app
-        sudo hdiutil unmount /Volumes/xournalpp
+        sudo hdiutil detach /Volumes/Xournal++
+        rm xournalpp.dmg xournalpp.dmg.sha256
     - name: Install packages (Windows)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
@@ -110,7 +110,7 @@ runs:
         --accept-source-agreements --accept-package-agreements
         Graphviz.Graphviz
         Xournal++.Xournal++
-    - name: Show runner information
+    - name: Record runner information
       shell: bash
       run: |
         echo "### Runner"
@@ -119,7 +119,7 @@ runs:
         echo "runner.os=${{ runner.os }}"
         echo "runner.arch=${{ runner.arch }}"
         echo "runner.name=${{ runner.name }}"
-    - name: Show system information (Linux)
+    - name: Record system information (Linux)
       if: ${{ runner.os == 'Linux' }}
       shell: bash
       run: |
@@ -129,6 +129,8 @@ runs:
         echo
         echo "### Packages"
         dpkg-query --list
+        which dot && echo "Found: dot" || echo "Not found: dot"
+        ls /usr/bin
         if which dot &>/dev/null; then
           echo
           echo "### graphviz"
@@ -138,7 +140,7 @@ runs:
           echo
           dpkg-query --listfiles graphviz
         fi
-    - name: Show system information (macOS)
+    - name: Record system information (macOS)
       if: ${{ runner.os == 'macOS' }}
       shell: bash
       run: |
@@ -146,7 +148,7 @@ runs:
         uname -a
         sw_vers
         system_profiler SPHardwareDataType SPSoftwareDataType
-    - name: Show system information (Windows)
+    - name: Record system information (Windows)
       if: ${{ runner.os == 'Windows' }}
       shell: pwsh
       run: |
