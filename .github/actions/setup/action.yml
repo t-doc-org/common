@@ -53,14 +53,11 @@ runs:
         ${{ steps.python.outputs.python-path }} -P -m pip install \
             --require-hashes --only-binary=:all: --no-deps \
             --requirement=common/config/requirements/dev.req
-    - name: Update system package index
-      if: ${{ inputs.build-sites == 'true' }}
-      shell: bash
-      run: sudo apt-get update
-    - name: Install system packages
-      if: ${{ inputs.build-sites == 'true' }}
+    - name: Install packages (Linux)
+      if: ${{ inputs.build-sites == 'true' && runner.os == 'Linux' }}
       shell: bash
       run: |
+        sudo apt-get update
         echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" \
             | sudo debconf-set-selections
         sudo apt-get install --yes --no-install-recommends \
@@ -87,24 +84,45 @@ runs:
             ttf-bitstream-vera \
             ttf-mscorefonts-installer \
             xournalpp
-    - name: Show system information
+    - name: Install packages (Windows)
+      if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        winget install --exact --id Graphviz.Graphviz
+        winget install --exact --id Xournal++.Xournal++
+    - name: Show runner information
       shell: bash
       run: |
-        echo -e "### Runner"
+        echo "### Runner"
         echo "ImageOS=${ImageOS}"
         echo "ImageVersion=${ImageVersion}"
         echo "runner.os=${{ runner.os }}"
         echo "runner.arch=${{ runner.arch }}"
         echo "runner.name=${{ runner.name }}"
-        echo -e "\n### OS"
+    - name: Show system information (Linux)
+      if: ${{ runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        echo "### OS"
         cat /etc/os-release
-        echo -e "\n### Packages"
+        echo
+        echo "### Packages"
         dpkg-query --list
         if which dot &>/dev/null; then
-          echo -e "\n### graphviz"
+          echo
+          echo "### graphviz"
           echo | dot -v 2>&1
           echo
           cat /usr/lib/x86_64-linux-gnu/graphviz/config8
           echo
           dpkg-query --listfiles graphviz
         fi
+    - name: Show system information (Windows)
+      if: ${{ runner.os == 'Windows' }}
+      shell: pwsh
+      run: |
+        echo "### OS"
+        systeminfo
+        echo
+        echo "### Packages"
+        winget list
