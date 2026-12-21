@@ -58,6 +58,7 @@ def cmd_site(opts):
     os.chdir(opts.common)
     tests = opts.common / '_tmp' / 'tests'
     o = opts.stdout
+    o.reconfigure(line_buffering=True)
 
     cfg = opts.cfg.sub('test.site')
     trusted = cfg.get('trusted', [])
@@ -78,9 +79,7 @@ def cmd_site(opts):
 
     lock = threading.Lock()
     def write(text):
-        with lock:
-            o.write(text)
-            o.flush()
+        with lock: o.write(text)
 
     def on_error(fn, path, e):
         if path == tests: return
