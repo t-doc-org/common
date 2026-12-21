@@ -87,9 +87,11 @@ runs:
     - name: Install packages (Windows)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
-      run: |
-        winget install --exact --id Graphviz.Graphviz
-        winget install --exact --id Xournal++.Xournal++
+      run: >
+        winget install --exact --disable-interactivity
+        --accept-source-agreements --accept-package-agreements
+        Graphviz.Graphviz
+        Xournal++.Xournal++
     - name: Show runner information
       shell: bash
       run: |
