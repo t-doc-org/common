@@ -109,6 +109,8 @@ def xournalpp_path(app):
         path = 'xournalpp'
         if sys.platform == 'win32' and (p := ext.find_app_path(f'{path}.exe')):
             path = p.with_stem(p.stem.replace('-wrapper', ''))
+        elif sys.platform == 'darwin':
+            path = f'/Applications/Xournal++.app/Contents/MacOS/{path}'
     try:
         subprocess.run([path, '--version'], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, check=True, text=True,
