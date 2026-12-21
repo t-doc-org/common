@@ -127,4 +127,4 @@ runs:
         systeminfo
         echo ""
         echo "### Packages"
-        winget list --include-unknown --accept-source-agreements
+        winget list --accept-source-agreements
