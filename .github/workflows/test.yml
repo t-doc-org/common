@@ -25,16 +25,16 @@ jobs:
         working-directory: ./repo
         run: >
           ${{ steps.setup.outputs.python-path }} -P run.py tdoc test site
-              t-doc-org.github.io
-              canb
-              common
-              enci
-              informatique
-              janm
-              maths
-              stotzers
-              template
-              test
+          t-doc-org.github.io
+          canb
+          common
+          enci
+          informatique
+          janm
+          maths
+          stotzers
+          template
+          test
 
   test-sites-windows:
     name: Test sites (Windows)
@@ -52,15 +52,15 @@ jobs:
           path: repo
       - name: Run site tests
         working-directory: ./repo
-        run: |
+        run: >
           ${{ steps.setup.outputs.python-path }} -P run.py tdoc test site
-              t-doc-org.github.io
-              canb
-              common
-              enci
-              informatique
-              janm
-              maths
-              stotzers
-              template
-              test
+          t-doc-org.github.io
+          canb
+          common
+          enci
+          informatique
+          janm
+          maths
+          stotzers
+          template
+          test
