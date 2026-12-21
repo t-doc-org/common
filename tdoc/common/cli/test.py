@@ -78,7 +78,9 @@ def cmd_site(opts):
 
     lock = threading.Lock()
     def write(text):
-        with lock: o.write(text)
+        with lock:
+            o.write(text)
+            o.flush()
 
     def on_error(fn, path, e):
         if path == tests: return
