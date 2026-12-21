@@ -147,7 +147,7 @@ runs:
         system_profiler SPHardwareDataType SPSoftwareDataType
         echo
         echo "### Packages"
-        brew list --versions -l
+        brew list --versions
     - name: Record system information (Windows)
       if: ${{ runner.os == 'Windows' }}
       shell: pwsh
