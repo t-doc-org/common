@@ -88,7 +88,7 @@ runs:
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
       run: >
-        winget install --exact --no-progress --disable-interactivity
+        winget install --exact --disable-interactivity
         --accept-source-agreements --accept-package-agreements
         Graphviz.Graphviz
         Xournal++.Xournal++
@@ -127,4 +127,4 @@ runs:
         systeminfo
         echo ""
         echo "### Packages"
-        winget list --include-unknown --no-progress --accept-source-agreements
+        winget list --include-unknown --accept-source-agreements

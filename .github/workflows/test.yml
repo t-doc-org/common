@@ -10,6 +10,7 @@ jobs:
   test-sites:
     name: Test sites (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
         os: ['${{ vars.RUNNER_LINUX }}', '${{ vars.RUNNER_WINDOWS }}']
     runs-on: ${{ matrix.os }}
