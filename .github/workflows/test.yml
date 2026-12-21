@@ -7,38 +7,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  test-sites-linux:
-    name: Test sites (Linux)
-    runs-on: ${{ vars.RUNNER_LINUX }}
-    steps:
-      - name: Set up for running t-doc
-        id: setup
-        uses: t-doc-org/common/.github/actions/setup@main
-        with:
-          dev-pkgs: true
-          ssh-key: ${{ secrets.DEPLOY_COMMON }}
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          path: repo
-      - name: Run site tests
-        working-directory: ./repo
-        run: >
-          ${{ steps.setup.outputs.python-path }} -P run.py tdoc test site
-          t-doc-org.github.io
-          canb
-          common
-          enci
-          informatique
-          janm
-          maths
-          stotzers
-          template
-          test
-
-  test-sites-windows:
-    name: Test sites (Windows)
-    runs-on: ${{ vars.RUNNER_WINDOWS }}
+  test-sites:
+    name: Test sites (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [${{ vars.RUNNER_LINUX }}, ${{ vars.RUNNER_WINDOWS }}]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Set up for running t-doc
         id: setup
