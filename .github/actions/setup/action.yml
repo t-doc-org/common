@@ -125,6 +125,6 @@ runs:
       run: |
         echo "### OS"
         systeminfo
-        echo
+        echo ""
         echo "### Packages"
         winget list
