@@ -90,8 +90,8 @@ runs:
       run: |
         brew install -y \
           graphviz
-        brew install -y --build-from-source \
-          ${{ github.action_path }}/xournal++.rb
+        HOMEBREW_DEVELOPER=1 brew install -y --build-from-source \
+          "${{ github.action_path }}/xournal++.rb"
     - name: Install packages (Windows)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
