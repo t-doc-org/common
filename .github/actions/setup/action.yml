@@ -87,10 +87,11 @@ runs:
     - name: Install packages (macOS)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'macOS' }}
       shell: bash
-      run: >
-        brew install -y
-        graphviz
-        xournal++
+      run: |
+        brew install -y \
+          graphviz
+        brew install -y --build-from-source \
+          ${{ github.action_path }}/xournal++.rb
     - name: Install packages (Windows)
       if: ${{ inputs.build-sites == 'true' && runner.os == 'Windows' }}
       shell: pwsh
