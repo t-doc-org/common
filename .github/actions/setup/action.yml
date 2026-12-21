@@ -92,7 +92,7 @@ runs:
           graphviz
         V=1.3.8
         SHA256_ARM64=7d992ef097afd6db304cb9df70615e67f1a1de412e06f7dc8f907fcde3b7d6d7
-        SHA256_X64=sha256:e61a58f9dea32805f87c9a0310aa319809a1045b06600afc0a55e79a097cc4eb
+        SHA256_X64=e61a58f9dea32805f87c9a0310aa319809a1045b06600afc0a55e79a097cc4eb
         curl -L --output xournalpp.dmg \
           https://github.com/xournalpp/xournalpp/releases/download/v${V}/xournalpp-${V}-${{ runner.os }}-${{ runner.arch }}.dmg
         echo "${SHA256_${{ runner.arch }}}  xournalpp.dmg" >xournalpp.dmg.sha256

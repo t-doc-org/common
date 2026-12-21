@@ -14,7 +14,8 @@ jobs:
       matrix:
         os:
           - '${{ vars.RUNNER_LINUX }}'
-          - '${{ vars.RUNNER_MACOS }}'
+          - '${{ vars.RUNNER_MACOS_ARM }}'
+          - '${{ vars.RUNNER_MACOS_INTEL }}'
           - '${{ vars.RUNNER_WINDOWS }}'
     runs-on: ${{ matrix.os }}
     steps:
