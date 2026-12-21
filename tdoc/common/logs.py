@@ -286,10 +286,8 @@ def configure(*, config=None, level=WARNING, stderr=None, stream=False,
                 root.addHandler(h)
         elif transport == 'queue':
             q = queue.Queue()
-            # TODO(py-3.14): Use QueueListener as a context manager
-            ql = handlers.QueueListener(q, *hs, respect_handler_level=True)
-            ql.start()
-            stack.callback(ql.stop)
+            stack.enter_context(
+                handlers.QueueListener(q, *hs, respect_handler_level=True))
             qh = QueueHandler(q)
             qh.setLevel(min(h.level for h in hs))
             qh.addFilter(ctx_filter)

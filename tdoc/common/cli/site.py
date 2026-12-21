@@ -303,10 +303,8 @@ class RequestHandler(simple_server.WSGIRequestHandler):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.connect(('127.0.0.1', self.server.ws_port))
-                # TODO(py-3.14): Use the context= argument of Thread
-                with util.Thread(
-                        target=lambda c: c.run(self.forward_ws_out, sock),
-                        args=(contextvars.copy_context(),)):
+                with util.Thread(target=self.forward_ws_out, args=(sock,),
+                                 context=contextvars.copy_context()):
                     self.forward_ws_in(sock)
         except Exception as e:
             _log.exception("Exception in websocket forwarder")
