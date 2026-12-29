@@ -257,13 +257,13 @@ class Connection(http.Context, server.ServerConnection):
     async def handle_connection(self):
         websocket_active_connections.inc()
         self.disconnected(websocket_active_connections.dec)
-        log_args = self._log_conn
+        lkw = self._log_conn
         msg = "%(method)s %(uri)s\norigin=%(origin)s remote=%(remote)s"
-        if (ruid := log_args.get('ruid')) is not None:
+        if (ruid := lkw.get('ruid')) is not None:
             msg += " ruid=0x%(ruid)016x"
-            if log_args.get('euid') not in (None, ruid):
+            if lkw.get('euid') not in (None, ruid):
                 msg += " euid=0x%(euid)016x"
-        _log.info(msg, event='ws:begin', **log_args)
+        _log.info(msg, event='ws:begin', **lkw)
         self.__rpcs = {}
         close_code = NORMAL_CLOSURE
         try:
@@ -292,7 +292,7 @@ class Connection(http.Context, server.ServerConnection):
         except* Exception:
             close_code = INTERNAL_ERROR
             _log.exception("Uncaught exception", event='ws:exception',
-                           **log_args)
+                           **lkw)
         finally:
             await self.close(close_code)
             rclose, sclose = self.protocol.close_rcvd, self.protocol.close_sent
@@ -306,7 +306,7 @@ class Connection(http.Context, server.ServerConnection):
                 closure = f's:{close_str(sclose)}, r:{close_str(rclose)}'
             _log.info("Disconnected: %(status)s (%(closure)s)",
                       event="ws:end", status='OK' if ok else 'ERROR',
-                      closure=closure, **log_args)
+                      closure=closure, **lkw)
             self.run_disconnected()
 
     async def handle_rpc(self, rpc):
@@ -379,22 +379,17 @@ class Connection(http.Context, server.ServerConnection):
     @functools.cached_property
     def _log_conn(self):
         req = self.request
-        kwargs = {
-            'method': req.method,
-            'uri': f'{self.server_origin}{req.path}',
-            'origin': req.headers.get('Origin'), 'remote': self.remote_addr,
-            'client': self.client, 'version': self.version,
+        return {
+            'method': req.method, 'uri': f'{self.server_origin}{req.path}',
+            **self._log_rpc,
         }
-        if (v := self.ruid) is not None: kwargs['ruid'] = v
-        if (v := self.euid) is not None: kwargs['euid'] = v
-        return kwargs
 
     @functools.cached_property
     def _log_rpc(self):
-        req = self.request
         kwargs = {
-            'origin': req.headers.get('Origin'), 'remote': self.remote_addr,
-            'client': self.client, 'version': self.version,
+            'origin': self.request.headers.get('Origin'),
+            'remote': self.remote_addr, 'client': self.client,
+            'version': self.version,
         }
         if (v := self.ruid) is not None: kwargs['ruid'] = v
         if (v := self.euid) is not None: kwargs['euid'] = v
