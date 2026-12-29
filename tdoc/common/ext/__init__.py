@@ -567,6 +567,12 @@ def add_user_button(app, page, template, context, doctree):
             'icon': 'fa-gear tfa',
             'text': "Settings",
             'label': 'settings',
+        }, {
+            'type': 'javascript',
+            'javascript': 'tdoc.impersonate()',
+            'icon': 'fa-user-secret tfa',
+            'text': "Impersonate",
+            'label': 'impersonate',
         }],
     })
 

@@ -521,13 +521,17 @@ class Auth extends EventTarget {
 
         // Update the username shown in the user menu.
         core.domLoaded.then(() => {
-            const el = qs(document, '.dropdown-user .dropdown-item.btn-user');
-            el.classList.add('disabled');
+            const dropdown = qs(document, '.dropdown-user');
+            const user = qs(dropdown, '.dropdown-item.btn-user');
+            user.classList.add('disabled');
+            const imp = qs(dropdown, '.dropdown-item.btn-impersonate');
             this.onChange(() => {
                 const text = !this.loggedIn ? "Not logged in" :
                              !this.impersonated ? this.name :
                              `${this.rui.name} (as ${this.name})`;
-                qs(el, '.btn__text-container').replaceChildren(text);
+                qs(user, '.btn__text-container').replaceChildren(text);
+                imp.classList.toggle('d-none',
+                                     !this.rui.hasPerm('user:impersonate'));
             });
         });
     }
@@ -614,7 +618,7 @@ class Auth extends EventTarget {
 <button type="button" class="btn-close" data-bs-dismiss="modal"\
  aria-label="Close"></button>\
 </div><div class="modal-body vstack gap-3">\
-<form class="hstack gap-2 login hidden">\
+<form class="hstack gap-2 login d-none">\
 <label for="tdoc-login-user" class="col-form-label">User:</label>\
 <input type="text" class="form-control" id="tdoc-login-user" value="admin">\
 <button type="submit" class="btn btn-primary text-nowrap login" disabled>\
@@ -627,14 +631,14 @@ Log in</button>\
 </button>\
 </div></div></div>`;
         const loginForm = qs(el, 'form.login');
-        loginForm.classList.toggle('hidden', !tdoc.local);
+        loginForm.classList.toggle('d-none', !tdoc.local);
         const input = qs(loginForm, 'input#tdoc-login-user');
         const loginBtn = qs(loginForm, 'button.login');
         core.enable(input.value, loginBtn);
+        on(input).input(() => core.enable(input.value, loginBtn));
         this.addIssuerButtons(el, "Log in with", info.issuers);
 
         const modal = core.showModal(el);
-        on(input).input(() => core.enable(input.value, loginBtn));
         on(loginForm).submit(async e => {
             e.preventDefault();
             if (!input.value) return;
@@ -675,7 +679,7 @@ Log in</button>\
 <th class="px-2">Last used</th><th class="px-2"></th></tr>\
 </thead><tbody class="align-middle"></tbody></table>\
 <div class="hstack flex-wrap gap-2 text-nowrap issuers"></div>\
-<div class="accordion repo hidden"><div class="accordion-item">\
+<div class="accordion repo d-none"><div class="accordion-item">\
 <h2 class="accordion-header m-0">\
 <button type="button" class="accordion-button collapsed p-2 fw-bold"\
  data-bs-toggle="collapse" data-bs-target="#tdoc-repo"\
@@ -745,7 +749,7 @@ The login ${login.name} has been removed successfully.`;
                 : "[no password set]";
             pass.classList.toggle('fst-italic', rauth.prefix === null);
             // TODO: Hide button when impersonated
-            repo.classList.remove('hidden');
+            repo.classList.remove('d-none');
         }
 
         const modal = core.showModal(el);
@@ -796,6 +800,85 @@ ${prefix} ${label}</button>\
             });
         }
     }
+
+    async showImpersonateModal() {
+        let users, message, kind;
+        try {
+            users = (await unary({path: '/users/list'}, {})).users;
+        } catch (e) {
+            users = [];
+            message = html`<b>Failed to list users:</b> ${e.message}`;
+            kind = 'danger';
+        }
+        users.sort((a, b) =>
+            a.name < b.name ? -1 : a.name > b.name ? 1 :
+            a.created > b.created ? -1 : a.created < b.created ? 1 :
+            a.uid < b.uid ? -1 : 1);
+        const el = elmt`\
+<div class="modal fade" tabindex="-1" aria-hidden="true"\
+ aria-labelledby="tdoc-modal-title">\
+<div class="modal-dialog modal-lg"><div class="modal-content">\
+<div class="modal-header">\
+<h1 class="modal-title fs-5" id="tdoc-modal-title">Impersonate</h1>\
+<button type="button" class="btn-close" data-bs-dismiss="modal"\
+ aria-label="Close"></button>\
+</div><div class="modal-body vstack gap-3">\
+<form class="vstack gap-1">\
+<input type="text" class="form-control" placeholder="Type to filter...">\
+<select class="form-select styled" size="10"></select>\
+</form>\
+</div><div class="modal-footer flex-nowrap">\
+<div class="flex-fill text-${kind ?? 'success'} message">${message ?? ""}</div>\
+<button type="button" class="btn btn-secondary text-nowrap d-none revert">\
+Revert to self</button>\
+<button type="button" class="btn btn-primary impersonate" disabled>\
+Impersonate</button>\
+</div></div></div>`;
+        const revert = qs(el, 'button.revert');
+        revert.classList.toggle('d-none', !this.impersonated);
+        const impersonate = qs(el, 'button.impersonate');
+        const form = qs(el, 'form');
+        const input = qs(form, 'input');
+        on(el)['shown.bs.modal'](e => { input.focus(); });
+        const select = qs(form, 'select');
+        const options = [];
+        for (const user of users) {
+            const created = core.localIsoDate(new Date(user.created * 1e3));
+            options.push(select.appendChild(elmt`\
+<option value="${user.uid}" class="d-flex">\
+<span class="flex-fill">${user.name} </span><span>[${created}]</span>\
+</option>`));
+        }
+        on(input).input(e => {
+            select.replaceChildren();
+            const words = input.value.toLowerCase().split(/\s+/).filter(v => v);
+            for (const [i, user] of users.entries()) {
+                const name = user.name.toLowerCase();
+                if (!words.every(w => name.includes(w))) continue;
+                const opt = options[i];
+                opt.selected = select.children.length === 0 && words.length > 0;
+                select.appendChild(opt);
+            }
+            core.enable(select.value !== '', impersonate);
+        });
+        on(select).change(e => {
+            core.enable(select.value !== '', impersonate);
+        });
+
+        const modal = core.showModal(el);
+        const setEuid = v => {
+            if (v === '') return;
+            euidStore.set(v);
+            modal.hide();
+            location.reload();
+        };
+        on(form).submit(async e => {
+            e.preventDefault();
+            setEuid(select.value);
+        });
+        on(revert).click(e => setEuid(undefined));
+        on(impersonate).click(e => setEuid(select.value));
+    }
 }
 
 export const auth = new Auth();
@@ -806,6 +889,7 @@ ${auth.impersonated ? `, real user: ${auth.rui.name}` : ""}`);
 
 tdoc.login = () => auth.showLoginModal();
 tdoc.settings = () => auth.showSettingsModal();
+tdoc.impersonate = () => auth.showImpersonateModal();
 
 // Update the config cache.
 (async () => {

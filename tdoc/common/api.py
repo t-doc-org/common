@@ -341,6 +341,20 @@ class Api:
         res.update(res['real'])  # TODO(1.5): Remove
         return res
 
+    @ws.unary('users/list', require_authn=True, tags='ep:users/list')
+    async def ws_users_list(self, ctx, req):
+        users = []
+        async with util.in_thread():
+            with self.store.read() as db:
+                ctx.check(self.has_perm(ctx, db, 'user:impersonate',
+                                        uid=ctx.ruid))
+                for uid, name, created in db.users.list():
+                    users.append({
+                        'uid': f'{uid:016x}', 'name': name,
+                        'created': created.timestamp(),
+                    })
+        return {'users': users}
+
     # TODO(1.4): Remove
     @wsgi.json_endpoint('config')
     def wsgi_config(self, ctx, req):

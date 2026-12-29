@@ -888,6 +888,18 @@ select:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
 input[type=range]:is(.tdoc, [class^=tdoc-], [class*=" tdoc-"]) {
     border-radius: 0.25rem;
 }
+select.styled {
+    appearance: base-select;
+}
+select.styled option::checkmark {
+    display: none;
+}
+select.styled option:checked {
+    background-color: var(--bs-secondary-bg-subtle);
+}
+select.styled:is(:focus, :has(:focus)) option:checked {
+    background-color: var(--bs-primary-bg-subtle);
+}
 
 /* Drawing */
 .bd-header-article .header-article-items__start {
