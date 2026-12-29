@@ -80,6 +80,7 @@ customElements.define('tdoc-exec', ExecElement);
 // A base class for {exec} block handlers.
 export class Runner extends EventTarget {
     static next_run_id = 0;
+    static readOnly = new cm.state.Compartment();
 
     // Register a runner class.
     static register(cls) {
@@ -250,6 +251,22 @@ export class Runner extends EventTarget {
                         key: "Ctrl-Shift-h", preventDefault: true,
                         run: v => this.showHistoryView(),
                     }]));
+                if (api.auth.impersonated) {
+                    let ro = true;
+                    config.extensions.push(
+                        this.constructor.readOnly.of(editor.readOnly));
+                    const mi = this.menuItem(
+                        2, 0, "Edit", {icon: 'pen'}, () => {
+                            ro = !ro;
+                            this.view.dispatch({
+                                effects: this.constructor.readOnly.reconfigure(
+                                    ro ? editor.readOnly : []),
+                            });
+                        });
+                    on(this).menuShow(e => {
+                        this.menuToggle(mi, 'active', !ro);
+                    })
+                }
                 const eh = this.menuItem(
                     2, 0, "Editor history",
                     {icon: 'clock-rotate-left', title: "Ctrl+Shift+H"},

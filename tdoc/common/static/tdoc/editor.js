@@ -62,7 +62,7 @@ const defaultExtensions = [
     cm.view.EditorView.lineWrapping,
 ];
 
-const readOnly = [
+export const readOnly = [
     cm.state.EditorState.readOnly.of(true),
     cm.view.EditorView.editorAttributes.of({class: 'read-only'}),
 ];
