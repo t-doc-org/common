@@ -49,6 +49,12 @@ def origin(url):
             path='', query='', fragment=''))
 
 
+def euid(value):
+    if value is None: return
+    try: return int(value, 16)
+    except ValueError: raise http.Error(http.BAD_REQUEST)
+
+
 def url_replace(url, **kwargs):
     parts = parse.urlsplit(url)
     parts = parts._replace(**kwargs)
@@ -60,13 +66,13 @@ def with_hash_params(url, params):
 
 
 class Context:
-    __slots__ = ('local', 'domain', 'client', 'user', '_cookies',
+    __slots__ = ('local', 'domain', 'client', 'ruid', 'euid', '_cookies',
                  'response_headers')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.local = False
-        self.domain = self.client = self.user = None
+        self.domain = self.client = self.ruid = self.euid = None
         self._cookies = self.response_headers = None
 
     def header(self, name, default=None): raise NotImplementedError()
@@ -80,12 +86,19 @@ class Context:
     server_host = property(lambda self: self.header('Host'))
     server_origin = property(util.not_implemented)
     remote_addr = property(util.not_implemented)
+    impersonated = property(lambda self: self.euid != self.ruid)
 
     @property
-    def required_origin(self):
+    def origin_opt(self):
+        return None if (v := self.header('Origin')) is None \
+               else '' if self.local else v
+
+    @property
+    def origin_req(self):
         if (v := self.header('Origin')) is None:
+            # TODO: Fix exception type
             raise Error(FORBIDDEN, "Missing Origin: header")
-        return v if not self.local else ''
+        return '' if self.local else v
 
     @property
     def cookies(self):

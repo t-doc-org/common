@@ -10,7 +10,6 @@ core.onHashParams(['api'], api => {
     backend.set(api);
     location.reload();
 });
-
 const [url, bes, domain] = (() => {
     if (tdoc.local) return ['/_api', '', ''];
     const loc = new URL(location), api=tdoc.api, domain = tdoc.domain;
@@ -18,6 +17,14 @@ const [url, bes, domain] = (() => {
     const suffix = b ? '-' + b : '';
     return [`${loc.protocol}//${api}${suffix}.${domain}`, suffix, domain];
 })();
+
+// Manage impersonation.
+const euidStore = new core.Stored('tdoc:api:euid', undefined, sessionStorage);
+core.onHashParams(['euid'], euid => {
+    euidStore.set(euid !== '' ? euid : undefined);
+    location.reload();
+});
+let euid = euidStore.get();
 
 // Manage the client config.
 function mergeConfigs(dst, ...srcs) {
@@ -65,6 +72,7 @@ export function json(path, opts) {
         ...opts,
         headers: {
             'X-Tdoc': tdoc.version,
+            ...(euid != null ? {'X-Tdoc-Euid': euid} : undefined),
             ...core.bearerAuthorization(opts?.token),
             ...opts?.headers,
         },
@@ -311,8 +319,10 @@ class Connection {
             const delay = notBefore - performance.now();
             if (delay > 0) await core.sleep(delay);
         }
+        const protocols = [`tdoc-${tdoc.version}`];
+        if (euid != null) protocols.push(`tdoc.euid-${euid}`);
         this.connectTime = performance.now();
-        const ws = new WebSocket(`${url}/ws`, [`tdoc-${tdoc.version}`]);
+        const ws = new WebSocket(`${url}/ws`, protocols);
         ws.binaryType = 'arraybuffer';
         on(ws).open(e => {
             this.ws = ws;
@@ -421,11 +431,27 @@ export function unary(opts, ...args) {
     return chan.unary({timeout: 15000, ...opts}, ...args);
 }
 
+class UserInfo {
+    constructor(info) { this.info = info; }
+
+    get available() { return this.info != null; }
+    get name() { return this.info?.name; }
+    get perms() { return this.info?.perms ?? []; }
+    get tags() { return this.info?.tags ?? []; }
+
+    hasPerm(perm) {
+        const perms = this.info?.perms ?? [];
+        return perms.includes(perm) || perms.includes('*');
+    }
+}
+
 class Auth extends EventTarget {
     constructor() {
         super();
-        this.user = new core.StoredJson(`tdoc:api${bes}:user-info`);
         this.state = new core.StoredJson('tdoc:api:state', {}, sessionStorage);
+        this.ruiStore = new core.StoredJson(`tdoc:api${bes}:user-info`);
+        this.euiStore = new core.StoredJson(`tdoc:api${bes}:user-info`,
+                                            undefined, sessionStorage);
         this.ready = this.init();
     }
 
@@ -450,19 +476,27 @@ class Auth extends EventTarget {
 
         // Get or refresh user information.
         if (hasToken()) {  // Logged in
+            const rui = this.ruiStore.get();
+            const eui = this.euiStore.get();
+            this.setUserInfo(rui, eui);
             const done = (async () => {
-                let user = this.user.get();
+                let real = rui, effective = eui;
                 try {
-                    user = await unary({path: `/user`}, {});
+                    const resp = await unary({path: `/user`}, {});
+                    real = resp.real ?? resp;
+                    effective = resp.effective;
                 } catch (e) {
-                    if (!user) user = {name: "(Unknown user)"};
+                    if (!real) {
+                        real = {name: "(Unknown user)"};
+                        effective = undefined;
+                    }
                 }
-                this.set(user);
+                this.set(real, effective);
             })();  // BG
             // Wait for fresh info only if no cached info is available.
-            if (!this.user.get()) await done;
+            if (rui == null || (euid != null && eui == null)) await done;
         } else {  // Not logged in
-            this.set(undefined);
+            this.set(undefined, undefined);
         }
 
         // Display the result of the login flow.
@@ -490,18 +524,33 @@ class Auth extends EventTarget {
             const el = qs(document, '.dropdown-user .dropdown-item.btn-user');
             el.classList.add('disabled');
             this.onChange(() => {
-                qs(el, '.btn__text-container').replaceChildren(
-                    this.name ?? "Not logged in");
+                const text = !this.loggedIn ? "Not logged in" :
+                             !this.impersonated ? this.name :
+                             `${this.rui.name} (as ${this.name})`;
+                qs(el, '.btn__text-container').replaceChildren(text);
             });
         });
     }
 
-    set(user) {
-        this.user.set(user);
-        if (user) {
-            core.htmlData.tdocUserPerms = (user.perms ?? []).join(' ');
-            core.htmlData.tdocUserTags = (user.tags ?? []).join(' ');
+    setUserInfo(rui, eui) {
+        this.rui = new UserInfo(rui);
+        this.eui = eui != null ? new UserInfo(eui) : this.rui;
+    }
+
+    set(rui, eui) {
+        this.setUserInfo(rui, eui);
+        if (euid != null && eui == null) {
+            euid = undefined;
+            euidStore.set(euid);
+        }
+        this.ruiStore.set(rui);
+        this.euiStore.set(eui);
+        if (this.loggedIn) {
+            core.htmlData.tdocUser = this.impersonated ? 'impersonated' : '';
+            core.htmlData.tdocUserPerms = this.perms.join(' ');
+            core.htmlData.tdocUserTags = this.tags.join(' ');
         } else {
+            delete core.htmlData.tdocUser;
             delete core.htmlData.tdocUserPerms;
             delete core.htmlData.tdocUserTags;
         }
@@ -513,15 +562,12 @@ class Auth extends EventTarget {
         this.addEventListener('change', fn);
     }
 
-    get loggedIn() { return this.user.get() != null; }
-    get name() { return this.user.get()?.name; }
-    get tags() { return this.user.get()?.tags ?? []; }
-
-    hasPerm(perm) {
-        const user = this.user.get();
-        const perms = user?.perms ?? [];
-        return perms.includes(perm) || perms.includes('*');
-    }
+    get loggedIn() { return this.eui.available; }
+    get impersonated() { return this.eui !== this.rui; }
+    get name() { return this.eui.name; }
+    get perms() { return this.eui.perms; }
+    get tags() { return this.eui.tags; }
+    hasPerm(perm) { return this.eui.hasPerm(perm); }
 
     async token(token) {
         return await json('/auth/token', {token});
@@ -546,7 +592,8 @@ class Auth extends EventTarget {
     async logout() {
         try { await json('/auth/logout'); } catch (e) {}
         removeToken();
-        this.user.set(undefined);
+        this.ruiStore.set(undefined);
+        this.euiStore.set(undefined);
     }
 
     async showLoginModal() {
@@ -666,6 +713,7 @@ ${login.issuer}</td><td class="px-2 text-nowrap">${updated}</td>\
 <td><button type="button" class="btn btn-outline-danger">Remove</button></td>\
 </tr>`);
             const btn = qs(row, 'button');
+            // TODO: Hide button when impersonated
             if (info.logins.length < 2) core.enable(false, btn);
             on(btn).click(async () => {
                 if (!confirm(`\
@@ -696,6 +744,7 @@ The login ${login.name} has been removed successfully.`;
                 rauth.prefix + '*'.repeat(48 - rauth.prefix.length)
                 : "[no password set]";
             pass.classList.toggle('fst-italic', rauth.prefix === null);
+            // TODO: Hide button when impersonated
             repo.classList.remove('hidden');
         }
 
@@ -751,7 +800,9 @@ ${prefix} ${label}</button>\
 
 export const auth = new Auth();
 await auth.ready;
-console.info(`[t-doc] API backend: ${url}, user: ${auth.name ?? '<none>'}`);
+console.info(`\
+[t-doc] API backend: ${url}, user: ${auth.eui.name ?? '<none>'}\
+${auth.impersonated ? `, real user: ${auth.rui.name}` : ""}`);
 
 tdoc.login = () => auth.showLoginModal();
 tdoc.settings = () => auth.showSettingsModal();

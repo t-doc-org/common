@@ -1743,13 +1743,20 @@ html[data-theme=dark] div.graphviz > :is(img.graphviz, object.graphviz, svg) {
 }
 
 /* Login functionality */
-html:not([data-tdoc-user-tags]) .article-header-buttons > .dropdown-user
-        .fa-user {
+html:not([data-tdoc-user]) .article-header-buttons > .dropdown-user .fa-user {
     --tdoc-fa-font: var(--fa-font-regular);
 }
-html[data-tdoc-user-tags] .article-header-buttons > .dropdown-user
+html[data-tdoc-user~=impersonated] .article-header-buttons > .dropdown-user
+        > .btn {
+    background-color: var(--pst-color-warning-bg);
+}
+html[data-tdoc-user~=impersonated] .article-header-buttons > .dropdown-user
+        .fa-user {
+    --fa: "\f21b";  /* user-secret */
+}
+html[data-tdoc-user] .article-header-buttons > .dropdown-user
         .dropdown-item.btn-login,
-html:not([data-tdoc-user-tags]) .article-header-buttons > .dropdown-user
+html:not([data-tdoc-user]) .article-header-buttons > .dropdown-user
         .dropdown-item.btn-settings {
     display: none;
 }

@@ -100,6 +100,8 @@ class Context(http.Context):
                                                       wsgiutil.FileWrapper))
     sec_fetch_site = property(lambda self: self.env.get('HTTP_SEC_FETCH_SITE'))
     version = property(lambda self: self.env.get('HTTP_X_TDOC'))
+    requested_euid = property(
+        lambda self: http.euid(self.env.get('HTTP_X_TDOC_EUID')))
 
     def uri(self, include_query=False, relative=False):
         uri = wsgiutil.request_uri(self.env, include_query)
@@ -235,7 +237,10 @@ class Handler(http.Handler, type='wsgi'):
                 log_args = self._log_args(ctx, log_query)
                 msg = "%(method)s %(uri)s\n" \
                       "origin=%(origin)s remote=%(remote)s"
-                if 'user' in log_args: msg += " user=0x%(user)016x"
+                if (ruid := log_args.get('ruid')) is not None:
+                    msg += " ruid=0x%(ruid)016x"
+                    if log_args.get('euid') not in (None, ruid):
+                        msg += " euid=0x%(euid)016x"
                 _log.log(log_level, msg, event='req:begin', **log_args)
 
             # Run the endpoint.
@@ -266,7 +271,8 @@ class Handler(http.Handler, type='wsgi'):
                   'uri': ctx.uri(include_query=include_query, relative=True),
                   'origin': ctx.origin, 'remote': ctx.remote_addr,
                   'client': ctx.client, 'version': ctx.version}
-        if (v := ctx.user) is not None: kwargs['user'] = v
+        if (v := ctx.ruid) is not None: kwargs['ruid'] = v
+        if (v := ctx.euid) is not None: kwargs['euid'] = v
         return kwargs
 
 
@@ -283,7 +289,7 @@ def endpoint(name, methods=None, final=True, authn=True, require_authn=False,
                 raise http.Error(http.METHOD_NOT_ALLOWED, headers=[
                     ('Allow', ','.join(methods)),
                 ])
-            if require_authn and ctx.user is None:
+            if require_authn and ctx.ruid is None:
                 raise http.Error(http.UNAUTHORIZED)
             if csrf and (ctx.sec_fetch_site not in ('same-origin', 'same-site')
                          or ctx.version is None):

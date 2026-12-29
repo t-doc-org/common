@@ -185,7 +185,7 @@ class Connection(http.Context, server.ServerConnection):
         th = self.server.thread
         self.local = th.local
         self.scheme = th.scheme
-        self.version = None
+        self.version = self.requested_euid = None
         self.__handler = th.handler
         self.__disconnected = []
 
@@ -227,10 +227,26 @@ class Connection(http.Context, server.ServerConnection):
                           **self._log_conn)
                 self.run_disconnected()
 
-    async def process_request(self, req):
+    def process_request(self, req):
+        self.server_host = req.headers['Host']
+
+    def select_subprotocol(self, protocols):
+        sel = None
+        for p in protocols:
+            if sel is None and p.startswith('tdoc-'):
+                self.version = p[5:]
+                sel = p
+            elif p.startswith('tdoc.euid-'):
+                self.requested_euid = http.euid(p[10:])
+        # TODO(1.4): Make version mandatory
+        return sel
+
+    async def process_response(self, req, resp):
+        if resp.status_code != http.SWITCHING_PROTOCOLS: return
         try:
-            self.server_host = req.headers['Host']
             await self.__handler.run_connected(self)
+            if hs := self.response_headers:
+                for k, v in hs: resp.headers[k] = v
         except http.Error as e:
             return self.respond(e.code, e.message, e.headers)
         except Exception:
@@ -238,23 +254,15 @@ class Connection(http.Context, server.ServerConnection):
                            **self._log_conn)
             return self.respond(http.INTERNAL_SERVER_ERROR)
 
-    def select_subprotocol(self, protocols):
-        for p in protocols:
-            if p.startswith('tdoc-'):
-                self.version = p[5:]
-                return p
-
-    def process_response(self, req, resp):
-        if resp.status_code == http.SWITCHING_PROTOCOLS \
-                and (hs := self.response_headers):
-            for k, v in hs: resp.headers[k] = v
-
     async def handle_connection(self):
         websocket_active_connections.inc()
         self.disconnected(websocket_active_connections.dec)
         log_args = self._log_conn
         msg = "%(method)s %(uri)s\norigin=%(origin)s remote=%(remote)s"
-        if 'user' in log_args: msg += " user=0x%(user)016x"
+        if (ruid := log_args.get('ruid')) is not None:
+            msg += " ruid=0x%(ruid)016x"
+            if log_args.get('euid') not in (None, ruid):
+                msg += " euid=0x%(euid)016x"
         _log.info(msg, event='ws:begin', **log_args)
         self.__rpcs = {}
         close_code = NORMAL_CLOSURE
@@ -320,7 +328,10 @@ class Connection(http.Context, server.ServerConnection):
             if log_level != logs.NOTSET:
                 lkw = self._log_rpc
                 msg = "RPC %(path)s\norigin=%(origin)s remote=%(remote)s"
-                if 'user' in lkw: msg += " user=0x%(user)016x"
+                if (ruid := lkw.get('ruid')) is not None:
+                    msg += " ruid=0x%(ruid)016x"
+                    if lkw.get('euid') not in (None, ruid):
+                        msg += " euid=0x%(euid)016x"
                 _log.log(log_level, msg, event='rpc:begin', path=path, cid=cid,
                          rid=rpc.rid, **lkw)
 
@@ -374,7 +385,8 @@ class Connection(http.Context, server.ServerConnection):
             'origin': req.headers.get('Origin'), 'remote': self.remote_addr,
             'client': self.client, 'version': self.version,
         }
-        if (v := self.user) is not None: kwargs['user'] = v
+        if (v := self.ruid) is not None: kwargs['ruid'] = v
+        if (v := self.euid) is not None: kwargs['euid'] = v
         return kwargs
 
     @functools.cached_property
@@ -384,7 +396,8 @@ class Connection(http.Context, server.ServerConnection):
             'origin': req.headers.get('Origin'), 'remote': self.remote_addr,
             'client': self.client, 'version': self.version,
         }
-        if (v := self.user) is not None: kwargs['user'] = v
+        if (v := self.ruid) is not None: kwargs['ruid'] = v
+        if (v := self.euid) is not None: kwargs['euid'] = v
         return kwargs
 
 
@@ -407,7 +420,7 @@ def stream(name, kind='stream', require_authn=False, tags=None,
     def decorator(fn):
         @functools.wraps(fn)
         async def dfn(self, /, rpc):
-            if require_authn and rpc.conn.user is None:
+            if require_authn and rpc.conn.ruid is None:
                 raise Error(Code.UNAUTHENTICATED)
             with noctx or context.tags.add(*tags):
                 await fn(self, rpc)

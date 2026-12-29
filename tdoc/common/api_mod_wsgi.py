@@ -71,7 +71,7 @@ def application(site_repo, events_level=logs.NOTSET):
         origins=origins,
         methods=('DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'),
         headers=('Authorization', 'Cache-Control', 'Content-Type', 'Cookie',
-                 'X-Tdoc'),
+                 'X-Tdoc', 'X-Tdoc-Euid'),
         max_age=dep.get('access_control_max_age'),
         credentials=True,
     )(disp['wsgi'].handle)

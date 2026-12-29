@@ -82,7 +82,7 @@ def handle_db_errors(fn):
 
 
 def voter_id(ctx):
-    return f'u:{uid:016x}' if (uid := ctx.user) is not None \
+    return f'u:{uid:016x}' if (uid := ctx.euid) is not None \
            else f'c:{cid}' if (cid := ctx.client) is not None else None
 
 
@@ -139,37 +139,38 @@ class Api:
         if endpoint._refresh_client: ctx.set_client_cookie()
         if not endpoint._authn: return
         if token := ctx.token:
-            user = None
-            try:
-                with context.tags.add('auth'), self.store.read() as db:
-                    user = db.tokens.authenticate(token)
-            except Exception:
-                _log.exception("Authentication failure", event='auth:error')
-            if user is None: raise http.Error(http.UNAUTHORIZED)
-            ctx.user = user
+            self.authenticate(ctx, token)
         if endpoint._refresh_token:  # Update cookie expiry
-            ctx.set_token_cookie(ctx.token if ctx.user is not None else None)
+            ctx.set_token_cookie(token if ctx.ruid is not None else None)
 
     async def connected_ws(self, ctx):
         if not ctx.local: ctx.domain = self.domain
         ctx.set_client_cookie()
         if token := ctx.token:
-            user = None
-            try:
-                async with util.in_thread():
-                    with context.tags.add('auth'), self.store.read() as db:
-                        user = db.tokens.authenticate(token)
-            except Exception:
-                _log.exception("Authentication failure", event='auth:error')
-            if user is None: raise http.Error(http.UNAUTHORIZED)
-            ctx.user = user
+            async with util.in_thread():
+                self.authenticate(ctx, token)
             ctx.set_token_cookie(token)  # Update cookie expiry
         else:
             ctx.set_token_cookie(None)
 
-    def has_perm(self, ctx, db, perm, *, origin=None):
-        if origin is None: origin = ctx.required_origin
-        return db.users.has_perm(origin, ctx.user, perm)
+    def authenticate(self, ctx, token):
+        try:
+            with context.tags.add('auth'), self.store.read() as db:
+                if (ruid := db.tokens.authenticate(token)) is None:
+                    raise http.Error(http.UNAUTHORIZED)
+                euid = db.users.impersonate(ctx.origin_opt, ruid,
+                                            ctx.requested_euid)
+                ctx.ruid, ctx.euid = ruid, euid
+        except http.Error:
+            raise
+        except Exception:
+            _log.exception("Authentication failure", event='auth:error')
+            raise http.Error(http.UNAUTHORIZED)
+
+    def has_perm(self, ctx, db, perm, *, origin=None, uid=None):
+        if origin is None: origin = ctx.origin_req
+        if uid is None: uid = ctx.euid
+        return db.users.has_perm(origin, uid, perm)
 
     @wsgi.endpoint('', methods=(http.GET, http.HEAD), final=False, authn=False,
                    refresh_client=False, csrf=False)
@@ -189,11 +190,11 @@ class Api:
 
     @wsgi.json_endpoint('health', methods=(http.GET, http.POST), csrf=False)
     def wsgi_health(self, ctx, req):
-        return {'auth': ctx.user is not None}
+        return {'auth': ctx.euid is not None}
 
     @ws.unary('health')
     async def ws_health(self, ctx, req):
-        return {'auth': ctx.user is not None}
+        return {'auth': ctx.euid is not None}
 
     @wsgi.endpoint('metrics', methods=(http.GET, http.OPTIONS),
                    require_authn=True, csrf=False)
@@ -222,8 +223,8 @@ class Api:
 
     @ws.unary('editor', require_authn=True, tags='ep:editor')
     async def ws_editor(self, ctx, req):
-        origin = ctx.required_origin
-        instance = f'u:{ctx.user:016x}'
+        origin = ctx.origin_req
+        instance = f'u:{ctx.euid:016x}'
         if editor := req.get('init'):
             async with util.in_thread():
                 with self.store.read() as db:
@@ -246,14 +247,14 @@ class Api:
                 with self.store.write as db:
                     success = db.editors.push(
                         origin, editor, instance, version, client,
-                        updates, text, ctx.user, initial_text)
+                        updates, text, ctx.ruid, initial_text)
             return {'success': success}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
     @ws.server_stream('editor/history', require_authn=True, tags='ep:editor')
     async def ws_editor_history(self, ctx, req):
-        origin = ctx.required_origin
-        instance = f'u:{ctx.user:016x}'
+        origin = ctx.origin_req
+        instance = f'u:{ctx.euid:016x}'
         editor, version = ctx.args(req, 'editor', 'version')
         async with util.in_thread():
             with self.store.read() as db:
@@ -267,7 +268,7 @@ class Api:
 
     @ws.unary('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):
-        origin = ctx.required_origin
+        origin = ctx.origin_req
         async with util.in_thread():
             with self.store.write as db:
                 if polls := req.get('open'):
@@ -303,22 +304,23 @@ class Api:
         if req.get('info'):
             async with util.in_thread():
                 with self.store.read() as db:
-                    enabled, prefix = db.repo.auth(ctx.user)
-            return {'user': f'0x{ctx.user:016x}', 'enabled': enabled,
+                    enabled, prefix = db.repo.auth(ctx.ruid)
+            return {'user': f'0x{ctx.ruid:016x}', 'enabled': enabled,
                     'prefix': prefix}
         if req.get('reset'):
+            if ctx.impersonated: raise ws.Error(ws.PERMISSION_DENIED)
             async with util.in_thread():
                 with self.store.write as db:
-                    if not db.repo.auth(ctx.user)[0]:
+                    if not db.repo.auth(ctx.ruid)[0]:
                         raise ws.Error(ws.PERMISSION_DENIED)
                     rounds = self.config.get('repo.bcrypt_rounds', 10)
-                    password = db.repo.new_password(ctx.user, rounds=rounds)
-            return {'user': f'0x{ctx.user:016x}', 'password': password}
+                    password = db.repo.new_password(ctx.ruid, rounds=rounds)
+            return {'user': f'0x{ctx.ruid:016x}', 'password': password}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
     @ws.unary('solutions', require_authn=True, tags='ep:solutions')
     async def ws_solutions(self, ctx, req):
-        origin = ctx.required_origin
+        origin = ctx.origin_req
         page = ctx.arg(req, 'page')
         show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
         async with util.in_thread():
@@ -329,21 +331,26 @@ class Api:
 
     @ws.unary('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
-        origin = ctx.required_origin
+        origin = ctx.origin_req
+        res = {}
         async with util.in_thread():
             with self.store.read() as db:
-                return db.users.info(origin, ctx.user)
+                res['real'] = db.users.info(origin, ctx.ruid)
+                if (euid := ctx.euid) != ctx.ruid:
+                    res['effective'] = db.users.info(origin, euid)
+        res.update(res['real'])  # TODO(1.5): Remove
+        return res
 
     # TODO(1.4): Remove
     @wsgi.json_endpoint('config')
     def wsgi_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.version,
-                                      ctx.required_origin, ctx.client, ctx.user)
+        return self.client_config.get(ctx.local, ctx.version, ctx.origin_req,
+                                      ctx.client, ctx.ruid)
 
     @ws.unary('config')
     async def ws_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.version,
-                                      ctx.required_origin, ctx.client, ctx.user)
+        return self.client_config.get(ctx.local, ctx.version, ctx.origin_req,
+                                      ctx.client, ctx.ruid)
 
 
 class EventsApi:
@@ -651,7 +658,7 @@ class SolutionsObservable(DbObservable, name='solutions'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.required_origin
+        req['_origin'] = ctx.origin_req
         super().normalize(req, ctx)
 
     def wake_keys(self):
@@ -667,7 +674,7 @@ class PollObservable(DbObservable, name='poll'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.required_origin
+        req['_origin'] = ctx.origin_req
         super().normalize(req, ctx)
 
     def wake_keys(self):
@@ -688,7 +695,8 @@ class PollVotesObservable(DbObservable, name='poll/votes'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.required_origin
+        req['_origin'] = ctx.origin_req
+        # TODO: Fix exception type
         if (v := voter_id(ctx)) is None: raise http.Error(http.BAD_REQUEST)
         req['_voter'] = v
         super().normalize(req, ctx)
@@ -709,8 +717,9 @@ class EditorObservable(DbObservable, name='editor'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.required_origin
-        if (u := ctx.user) is None: raise http.Error(http.FORBIDDEN)
+        req['_origin'] = ctx.origin_req
+        # TODO: Fix exception type
+        if (u := ctx.euid) is None: raise http.Error(http.FORBIDDEN)
         req['_instance'] = f'u:{u:016x}'
         super().normalize(req, ctx)
 
@@ -772,11 +781,11 @@ class OidcAuthApi:
     async def ws_info(self, ctx, req):
         resp = {'issuers': [{'issuer': i, 'label': icfg.get('label', i)}
                             for i, icfg in self.issuers.items()]}
-        if ctx.user is not None:
+        if (uid := ctx.ruid) is not None:
             resp['logins'] = logins = []
             async with util.in_thread():
                 with self.api.store.read() as db:
-                    for id_token, updated in db.oidc.logins(ctx.user):
+                    for id_token, updated in db.oidc.logins(uid):
                         if (icfg := self.token_issuer(id_token)) is None:
                             continue
                         name = self.token_name(id_token)
@@ -792,19 +801,21 @@ class OidcAuthApi:
 
     @ws.unary('update', require_authn=True, tags='ep:auth/update')
     async def ws_update(self, ctx, req):
+        if ctx.impersonated: raise ws.Error(ws.PERMISSION_DENIED)
+        uid = ctx.ruid
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
             async with util.in_thread():
                 with self.api.store.write as db:
-                    id_token = db.oidc.remove_login(ctx.user, iss, sub)
-                    count = sum(1 for it, _ in db.oidc.logins(ctx.user)
+                    id_token = db.oidc.remove_login(uid, iss, sub)
+                    count = sum(1 for it, _ in db.oidc.logins(uid)
                                 if self.token_issuer(it) is not None)
                     if count < 1:
                         raise ws.Error(ws.FAILED_PRECONDITION,
                                        "At least one login is required")
             if id_token is not None:
-                _log.info("User 0x%(user)016x removed login %(name)s",
-                          user=ctx.user, name=self.token_name(id_token),
+                _log.info("User 0x%(uid)016x removed login %(name)s",
+                          uid=uid, name=self.token_name(id_token),
                           iss=id_token['iss'], sub=id_token['sub'],
                           event='oidc:login:remove')
         return {}
@@ -877,7 +888,7 @@ class OidcAuthApi:
             challenge = base64.urlsafe_b64encode(hashlib.sha256(
                 verifier.encode('ascii')).digest()).decode('ascii').rstrip('=')
             state.update(issuer=issuer, nonce=nonce, verifier=verifier,
-                         user=ctx.user, token=token)
+                         uid=ctx.ruid, token=token)
             url = disc['authorization_endpoint']
             query.update(client_id=icfg['client_id'], code_challenge=challenge,
                          code_challenge_method='S256', nonce=nonce,
@@ -961,45 +972,45 @@ class OidcAuthApi:
                                         state['nonce'])
 
         # Find the user for the returned identity, if it exists.
-        user = db.oidc.user(id_token)
+        uid = db.oidc.user(id_token)
 
         # If the user is logged in, we're adding a new identity or updating an
         # existing one. Check that the identity isn't associated with another
         # user, and remove the existing token, as a new one will be generated.
-        if (state_user := state.get('user')) is not None:
-            if user is not None and user != state_user:
+        if (state_uid := state.get('uid')) is not None:
+            if uid is not None and uid != state_uid:
                 raise Exception(
                     "This identity is already associated with another user")
-            user = state_user
+            uid = state_uid
             if (t := state.get('token')) is not None: db.tokens.remove([t])
             db.after_commit(
-                lambda: _log.info("User 0x%(user)016x added login %(name)s",
-                                  user=user, name=self.token_name(id_token),
+                lambda: _log.info("User 0x%(uid)016x added login %(name)s",
+                                  uid=uid, name=self.token_name(id_token),
                                   iss=id_token['iss'], sub=id_token['sub'],
                                   event='oidc:login:add'))
-        elif user is not None:
+        elif uid is not None:
             db.after_commit(
-                lambda: _log.info("User 0x%(user)016x logged in as %(name)s",
-                                  user=user, name=self.token_name(id_token),
+                lambda: _log.info("User 0x%(uid)016x logged in as %(name)s",
+                                  uid=uid, name=self.token_name(id_token),
                                   iss=id_token['iss'], sub=id_token['sub'],
                                   event='oidc:login'))
 
         # If no existing user was found, and the identity matches auto-creation
         # claims, create a new user.
-        if user is None and (name := self.new_user_name(id_token, icfg)):
-            user, = db.users.create([name], unique=False)
+        if uid is None and (name := self.new_user_name(id_token, icfg)):
+            uid, = db.users.create([name], unique=False)
             db.after_commit(
                 lambda: _log.info(
-                    "User 0x%(user)016x was created for login %(name)s",
-                     user=user, name=self.token_name(id_token),
+                    "User 0x%(uid)016x was created for login %(name)s",
+                     uid=uid, name=self.token_name(id_token),
                      iss=id_token['iss'], sub=id_token['sub'],
                      event='oidc:login:create'))
 
         # If we've found or created a user, add or update the identity and
         # generate a new token.
-        if user is None: raise Exception("Not authorized")
-        db.oidc.add_login(user, id_token)
-        return db.tokens.create([user])[0]
+        if uid is None: raise Exception("Not authorized")
+        db.oidc.add_login(uid, id_token)
+        return db.tokens.create([uid])[0]
 
     def get_error(self, qs):
         if (err := qs.get('error')) is None: return
@@ -1028,10 +1039,10 @@ class OidcAuthApi:
     @context.tags.add('ep:auth/logout')
     def wsgi_logout(self, ctx, req):
         ctx.set_token_cookie(None)
-        if ctx.user is not None:
+        if (uid := ctx.ruid) is not None:
             with self.api.store.write as db:
                 # Remove the token if the user has at least one login.
-                count = sum(1 for id_token, _ in db.oidc.logins(ctx.user)
+                count = sum(1 for id_token, _ in db.oidc.logins(uid)
                             if self.token_issuer(id_token) is not None)
                 if count > 0: db.tokens.remove([ctx.token])
         return {}

@@ -108,6 +108,15 @@ class Users(database.ConnNamespace):
                           where (origin, user) = (?, ?) and group_ in (?, '*'))
         """, (origin, uid, perm))[0])
 
+    def impersonate(self, origin, ruid, euid):
+        if euid is None or origin is None: return ruid
+        if not self.has_perm(origin, ruid, 'user:impersonate'): return ruid
+        if not self.row("select 1 from users where id = ?", (euid,),
+                        default=(False,)):
+            return ruid
+        # TODO: Allow excluding users from being impersonable
+        return euid
+
     def name(self, uid):
         return self.row("select name from users where id = ?", (uid,),
                         default=(None,))[0]
