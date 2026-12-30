@@ -452,6 +452,7 @@ class Auth extends EventTarget {
         this.ruiStore = new core.StoredJson(`tdoc:api${bes}:user-info`);
         this.euiStore = new core.StoredJson(`tdoc:api${bes}:user-info`,
                                             undefined, sessionStorage);
+        if (euid == null) this.euiStore.set(undefined);
         this.ready = this.init();
     }
 
