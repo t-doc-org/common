@@ -238,6 +238,7 @@ def sphinx_build(opts, target, *, build, tags=(), capture_build_errors=False,
 
 class ServerBase(socketserver.ThreadingMixIn, simple_server.WSGIServer):
     daemon_threads = True
+    request_queue_size = 4096
 
     # SO_REUSEADDR is enabled on POSIX platforms to work around the TIME_WAIT
     # issue after the process terminates. On these platforms, the option still
