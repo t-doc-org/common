@@ -52,7 +52,7 @@ def origin(url):
 def euid(value):
     if value is None: return
     try: return int(value, 16)
-    except ValueError: raise http.Error(http.BAD_REQUEST)
+    except ValueError: raise Error(BAD_REQUEST)
 
 
 def url_replace(url, **kwargs):
@@ -96,8 +96,7 @@ class Context:
     @property
     def origin_req(self):
         if (v := self.header('Origin')) is None:
-            # TODO: Fix exception type
-            raise Error(FORBIDDEN, "Missing Origin: header")
+            raise cls.error_cls(cls.perm_denied, "Missing Origin: header")
         return '' if self.local else v
 
     @property

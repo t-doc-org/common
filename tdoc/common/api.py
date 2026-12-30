@@ -710,8 +710,7 @@ class PollVotesObservable(DbObservable, name='poll/votes'):
     @classmethod
     def normalize(cls, req, ctx):
         req['_origin'] = ctx.origin_req
-        # TODO: Fix exception type
-        if (v := voter_id(ctx)) is None: raise http.Error(http.BAD_REQUEST)
+        if (v := voter_id(ctx)) is None: raise ws.Error(ws.INVALID_ARGUMENT)
         req['_voter'] = v
         super().normalize(req, ctx)
         req['ids'].sort()
@@ -732,8 +731,7 @@ class EditorObservable(DbObservable, name='editor'):
     @classmethod
     def normalize(cls, req, ctx):
         req['_origin'] = ctx.origin_req
-        # TODO: Fix exception type
-        if (u := ctx.euid) is None: raise http.Error(http.FORBIDDEN)
+        if (u := ctx.euid) is None: raise ws.Error(ws.PERMISSION_DENIED)
         req['_instance'] = f'u:{u:016x}'
         super().normalize(req, ctx)
 

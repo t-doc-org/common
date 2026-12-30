@@ -239,7 +239,7 @@ class Handler(http.Handler, type='wsgi'):
                       "origin=%(origin)s remote=%(remote)s"
                 if (ruid := log_args.get('ruid')) is not None:
                     msg += " ruid=0x%(ruid)016x"
-                    if log_args.get('euid') not in (None, ruid):
+                    if log_args.get('euid') != ruid:
                         msg += " euid=0x%(euid)016x"
                 _log.log(log_level, msg, event='req:begin', **log_args)
 

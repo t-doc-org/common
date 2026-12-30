@@ -261,8 +261,7 @@ class Connection(http.Context, server.ServerConnection):
         msg = "%(method)s %(uri)s\norigin=%(origin)s remote=%(remote)s"
         if (ruid := lkw.get('ruid')) is not None:
             msg += " ruid=0x%(ruid)016x"
-            if lkw.get('euid') not in (None, ruid):
-                msg += " euid=0x%(euid)016x"
+            if lkw.get('euid') != ruid: msg += " euid=0x%(euid)016x"
         _log.info(msg, event='ws:begin', **lkw)
         self.__rpcs = {}
         close_code = NORMAL_CLOSURE
@@ -330,8 +329,7 @@ class Connection(http.Context, server.ServerConnection):
                 msg = "RPC %(path)s\norigin=%(origin)s remote=%(remote)s"
                 if (ruid := lkw.get('ruid')) is not None:
                     msg += " ruid=0x%(ruid)016x"
-                    if lkw.get('euid') not in (None, ruid):
-                        msg += " euid=0x%(euid)016x"
+                    if lkw.get('euid') != ruid: msg += " euid=0x%(euid)016x"
                 _log.log(log_level, msg, event='rpc:begin', path=path, cid=cid,
                          rid=rpc.rid, **lkw)
 
