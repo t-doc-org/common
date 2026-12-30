@@ -158,7 +158,7 @@ class Api:
             with context.tags.add('auth'), self.store.read() as db:
                 if (ruid := db.tokens.authenticate(token)) is None:
                     raise http.Error(http.UNAUTHORIZED)
-                euid = db.users.impersonate(ctx.origin_opt, ruid,
+                euid = db.users.impersonate(ctx.origin, ruid,
                                             ctx.requested_euid)
                 ctx.ruid, ctx.euid = ruid, euid
         except http.Error:
@@ -168,12 +168,11 @@ class Api:
             raise http.Error(http.UNAUTHORIZED)
 
     def has_perm(self, ctx, db, perm, *, origin=None, uid=None):
-        if origin is None: origin = ctx.origin_req
+        if origin is None: origin = ctx.origin
         if uid is None: uid = ctx.euid
         return db.users.has_perm(origin, uid, perm)
 
-    @wsgi.endpoint('', methods=(http.GET, http.HEAD), final=False, authn=False,
-                   refresh_client=False, csrf=False)
+    @wsgi.endpoint('', methods=(http.GET, http.HEAD), final=False)
     def wsgi_default(self, ctx):
         if (sf := static_files.get(ctx.path)) is None:
             raise http.Error(http.NOT_FOUND)
@@ -188,7 +187,8 @@ class Api:
         ])
         return [b'' if ctx.method == http.HEAD else content]
 
-    @wsgi.json_endpoint('health', methods=(http.GET, http.POST), csrf=False)
+    @wsgi.json_endpoint('health', methods=(http.GET, http.POST),
+                        require_origin=False, csrf=False)
     def wsgi_health(self, ctx, req):
         return {'auth': ctx.euid is not None}
 
@@ -196,8 +196,8 @@ class Api:
     async def ws_health(self, ctx, req):
         return {'auth': ctx.euid is not None}
 
-    @wsgi.endpoint('metrics', methods=(http.GET, http.OPTIONS),
-                   require_authn=True, csrf=False)
+    @wsgi.endpoint('metrics', methods=(http.GET, http.OPTIONS), authn=True,
+                   require_authn=True)
     @context.tags.add('ep:metrics')
     def wsgi_metrics(self, ctx):
         origin = '' if ctx.local else o if (o := ctx.origin) is not None \
@@ -223,19 +223,19 @@ class Api:
 
     @ws.unary('editor', require_authn=True, tags='ep:editor')
     async def ws_editor(self, ctx, req):
-        origin = ctx.origin_req
         instance = f'u:{ctx.euid:016x}'
         if editor := req.get('init'):
             async with util.in_thread():
                 with self.store.read() as db:
-                    version, text = db.editors.text(origin, editor, instance)
+                    version, text = db.editors.text(ctx.origin, editor,
+                                                    instance)
             return {'version': version, 'text': text, 'instance': instance}
         elif editor := req.get('pull'):
             version = ctx.arg(req, 'version')
             async with util.in_thread():
                 with self.store.read() as db:
                     initial_text, updates = db.editors.pull(
-                        origin, editor, instance, version)
+                        ctx.origin, editor, instance, version)
             resp = {'updates': updates}
             if initial_text is not None: resp['initial_text'] = initial_text
             return resp
@@ -246,20 +246,19 @@ class Api:
             async with util.in_thread():
                 with self.store.write as db:
                     success = db.editors.push(
-                        origin, editor, instance, version, client,
+                        ctx.origin, editor, instance, version, client,
                         updates, text, ctx.ruid, initial_text)
             return {'success': success}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
     @ws.server_stream('editor/history', require_authn=True, tags='ep:editor')
     async def ws_editor_history(self, ctx, req):
-        origin = ctx.origin_req
         instance = f'u:{ctx.euid:016x}'
         editor, version = ctx.args(req, 'editor', 'version')
         async with util.in_thread():
             with self.store.read() as db:
                 initial_version, initial_text, updates = db.editors.history(
-                    origin, editor, instance, version)
+                    ctx.origin, editor, instance, version)
         await ctx.send({'initial_version': initial_version,
                         'initial_text': initial_text})
         last = len(updates) - 1
@@ -268,7 +267,6 @@ class Api:
 
     @ws.unary('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):
-        origin = ctx.origin_req
         async with util.in_thread():
             with self.store.write as db:
                 if polls := req.get('open'):
@@ -278,25 +276,25 @@ class Api:
                                        lambda v: v in ('single', 'multi'))
                         expires = None if (exp := poll.get('exp')) is None \
                                   else time.time_ns() + exp * 1_000_000
-                        db.polls.open(origin, ctx.arg(poll, 'id'), mode,
+                        db.polls.open(ctx.origin, ctx.arg(poll, 'id'), mode,
                                       ctx.arg(poll, 'answers'), expires)
                 if ids := req.get('close'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                    db.polls.close(origin, ids)
+                    db.polls.close(ctx.origin, ids)
                 if ids := req.get('results'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                    db.polls.results(origin, ids, ctx.arg(req, 'value'))
+                    db.polls.results(ctx.origin, ids, ctx.arg(req, 'value'))
                 if ids := req.get('solutions'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                    db.polls.solutions(origin, ids, ctx.arg(req, 'value'))
+                    db.polls.solutions(ctx.origin, ids, ctx.arg(req, 'value'))
                 if ids := req.get('clear'):
                     ctx.check(self.has_perm(ctx, db, 'polls:control'))
-                    db.polls.clear(origin, ids)
+                    db.polls.clear(ctx.origin, ids)
                 if 'vote' in req:
                     id, answer, vote = ctx.args(req, 'id', 'answer', 'vote')
                     if (voter := voter_id(ctx)) is None:
                         raise ws.Error(ws.INVALID_ARGUMENT)
-                    db.polls.vote(origin, id, voter, answer, vote)
+                    db.polls.vote(ctx.origin, id, voter, answer, vote)
         return {}
 
     @ws.unary('repo', require_authn=True, tags='ep:repo')
@@ -320,21 +318,20 @@ class Api:
 
     @ws.unary('solutions', require_authn=True, tags='ep:solutions')
     async def ws_solutions(self, ctx, req):
-        origin = ctx.origin_req
         page = ctx.arg(req, 'page')
         show = ctx.arg(req, 'show', lambda v: v in ('show', 'hide'))
         async with util.in_thread():
             with self.store.write as db:
                 ctx.check(self.has_perm(ctx, db, 'solutions:write'))
-                db.solutions.set_show(origin, page, show)
+                db.solutions.set_show(ctx.origin, page, show)
         return {}
 
     @ws.unary('user', require_authn=True, tags='ep:user')
     async def ws_user(self, ctx, req):
-        origin = ctx.origin_req
         res = {}
         async with util.in_thread():
             with self.store.read() as db:
+                origin = ctx.origin
                 res['real'] = db.users.info(origin, ctx.ruid)
                 if (euid := ctx.euid) != ctx.ruid:
                     res['effective'] = db.users.info(origin, euid)
@@ -358,12 +355,12 @@ class Api:
     # TODO(1.4): Remove
     @wsgi.json_endpoint('config')
     def wsgi_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.version, ctx.origin_req,
+        return self.client_config.get(ctx.local, ctx.version, ctx.origin,
                                       ctx.client, ctx.ruid)
 
     @ws.unary('config')
     async def ws_config(self, ctx, req):
-        return self.client_config.get(ctx.local, ctx.version, ctx.origin_req,
+        return self.client_config.get(ctx.local, ctx.version, ctx.origin,
                                       ctx.client, ctx.ruid)
 
 
@@ -672,7 +669,7 @@ class SolutionsObservable(DbObservable, name='solutions'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.origin_req
+        req['_origin'] = ctx.origin
         super().normalize(req, ctx)
 
     def wake_keys(self):
@@ -688,7 +685,7 @@ class PollObservable(DbObservable, name='poll'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.origin_req
+        req['_origin'] = ctx.origin
         super().normalize(req, ctx)
 
     def wake_keys(self):
@@ -709,7 +706,7 @@ class PollVotesObservable(DbObservable, name='poll/votes'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.origin_req
+        req['_origin'] = ctx.origin
         if (v := voter_id(ctx)) is None: raise ws.Error(ws.INVALID_ARGUMENT)
         req['_voter'] = v
         super().normalize(req, ctx)
@@ -730,7 +727,7 @@ class EditorObservable(DbObservable, name='editor'):
 
     @classmethod
     def normalize(cls, req, ctx):
-        req['_origin'] = ctx.origin_req
+        req['_origin'] = ctx.origin
         if (u := ctx.euid) is None: raise ws.Error(ws.PERMISSION_DENIED)
         req['_instance'] = f'u:{u:016x}'
         super().normalize(req, ctx)
@@ -872,7 +869,7 @@ class OidcAuthApi:
         token = ctx.token
         redirect_uri = f'{ctx.server_origin}{self.base_path}/redirect'
         issuer, cnonce, href = ctx.args(req, 'issuer', 'cnonce', 'href')
-        if (href_origin := http.origin(href)) != ctx.origin:
+        if (href_origin := http.origin(href)) != ctx.raw_origin:
             raise ws.Error(ws.INVALID_ARGUMENT, "Origin mismatch: href")
         state_id = secrets.token_urlsafe()
         state = {'cnonce': cnonce, 'href': href}
@@ -911,7 +908,7 @@ class OidcAuthApi:
                 db.oidc.create_state(state_id, state)
         return {'redirect': http.url_replace(url, query=parse.urlencode(query))}
 
-    @wsgi.endpoint('redirect', methods=http.GET, authn=False, csrf=False,
+    @wsgi.endpoint('redirect', methods=http.GET, refresh_client=True,
                    log_query=False)
     @context.tags.add('ep:auth/redirect')
     def wsgi_redirect(self, ctx):

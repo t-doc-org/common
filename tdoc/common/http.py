@@ -82,22 +82,16 @@ class Context:
             rh = self.response_headers = []
         rh.extend(headers)
 
-    origin = property(lambda self: self.header('Origin'))
+    raw_origin = property(lambda self: self.header('Origin'))
     server_host = property(lambda self: self.header('Host'))
     server_origin = property(util.not_implemented)
     remote_addr = property(util.not_implemented)
     impersonated = property(lambda self: self.euid != self.ruid)
 
     @property
-    def origin_opt(self):
+    def origin(self):
         return None if (v := self.header('Origin')) is None \
                else '' if self.local else v
-
-    @property
-    def origin_req(self):
-        if (v := self.header('Origin')) is None:
-            raise cls.error_cls(cls.perm_denied, "Missing Origin: header")
-        return '' if self.local else v
 
     @property
     def cookies(self):

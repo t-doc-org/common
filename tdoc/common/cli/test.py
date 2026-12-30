@@ -174,12 +174,14 @@ class Browser:
         self.opener = request.build_opener(
             request.HTTPCookieProcessor(self.cookies))
 
-    def fetch(self, url, data=None, headers=None, csrf=True, **kwargs):
+    def fetch(self, url, data=None, headers=None, origin=False, csrf=False,
+              **kwargs):
         if not url.startswith('http://'): url = f'{self.base}{url}'
         headers = {} if headers is None else headers.copy()
         if data is not None:
             if isinstance(data, str): data = data.encode()
             headers['Content-Length'] = str(len(data))
+        if origin: headers['Origin'] = self.base
         if csrf:
             headers['Sec-Fetch-Site'] = 'same-origin'
             headers['X-Tdoc'] = version.short
@@ -187,14 +189,15 @@ class Browser:
         with self.opener.open(req, **kwargs) as f: resp = f.read()
         return f, resp
 
-    def json(self, url, req=None, headers=None, csrf=True, **kwargs):
+    def json(self, url, req=None, headers=None, origin=True, csrf=True,
+             **kwargs):
         data = None
         headers = {} if headers is None else headers.copy()
         if req is not None:
             data = util.to_json(req).encode()
             headers['Content-Type'] = 'application/json'
-        f, resp = self.fetch(url, data=data, headers=headers, csrf=csrf,
-                             **kwargs)
+        f, resp = self.fetch(url, data=data, headers=headers, origin=origin,
+                             csrf=csrf, **kwargs)
         return f, json.loads(resp)
 
     def connect(self):
@@ -492,7 +495,7 @@ def exercise_server(write, opts, browser):
 
     # Perform unauthenticated requests.
     write("Unauthenticated requests\n")
-    _, resp = browser.json('/_api/health', csrf=False)
+    _, resp = browser.json('/_api/health', origin=False, csrf=False)
     equal(o, resp, {'auth': False}, "wsgi: Unauthenticated health")
 
     # Perform the initial login flow via a token= URL.
@@ -508,7 +511,7 @@ def exercise_server(write, opts, browser):
     # Log out.
     write("Logout\n")
     browser.json('/_api/auth/logout', {})
-    _, resp = browser.json('/_api/health', csrf=False)
+    _, resp = browser.json('/_api/health', origin=False, csrf=False)
     equal(o, resp, {'auth': False}, "wsgi: Post-logout health")
 
 

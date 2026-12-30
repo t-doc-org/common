@@ -888,7 +888,6 @@ Please <a href="https://common.t-doc.org/manual/install.html#requirements">""")
         return util.run('hg', *args, capture_output=True, text=True, **kwargs)
 
     @wsgi.endpoint('_cache', methods=(http.GET, http.HEAD), final=False,
-                   authn=False, refresh_client=False, csrf=False,
                    log_level=logs.DEBUG)
     def wsgi_cache(self, ctx):
         yield from self.serve_file(ctx, self.opts.cache,
@@ -922,8 +921,8 @@ Please <a href="https://common.t-doc.org/manual/install.html#requirements">""")
         except Exception as e:
             _log.error("Cache [%(url)s]: %(exc)s", url=url, exc=e)
 
-    @wsgi.endpoint('', methods=(http.GET, http.HEAD), final=False, authn=False,
-                   refresh_client=False, csrf=False, log_level=logs.DEBUG)
+    @wsgi.endpoint('', methods=(http.GET, http.HEAD), final=False,
+                   log_level=logs.DEBUG)
     def wsgi_default(self, ctx):
         with self.lock: base = self.directory
         yield from self.serve_file(ctx, base)
@@ -977,7 +976,9 @@ Please <a href="https://common.t-doc.org/manual/install.html#requirements">""")
             res = res / part
         return res / '' if trailing else res
 
-    @wsgi.endpoint(f'{api_base}/terminate', methods=http.POST)
+    # TODO: Try using json_endpoint()
+    @wsgi.endpoint(f'{api_base}/terminate', methods=http.POST,
+                   require_origin=True, csrf=True)
     def wsgi_terminate(self, ctx):
         rc = ctx.json.get('rc', 0)
         yield from ctx.respond_json({})
