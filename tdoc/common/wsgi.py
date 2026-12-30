@@ -308,11 +308,11 @@ def endpoint(name, methods=None, final=True, authn=False, require_authn=False,
     return decorator
 
 
-def json_endpoint(name, methods=(http.POST,), require_authn=False,
+def json_endpoint(name, methods=(http.POST,), authn=True, require_authn=False,
                   require_origin=True, refresh_client=True, refresh_token=True,
                   csrf=True, log_level=logs.INFO, log_query=True):
     def decorator(fn):
-        @endpoint(name, methods=methods, authn=True,
+        @endpoint(name, methods=methods, authn=authn,
                   require_authn=require_authn, require_origin=require_origin,
                   refresh_client=refresh_client, refresh_token=refresh_token,
                   csrf=csrf, log_level=log_level, log_query=log_query)

@@ -976,14 +976,8 @@ Please <a href="https://common.t-doc.org/manual/install.html#requirements">""")
             res = res / part
         return res / '' if trailing else res
 
-    # TODO: Try using json_endpoint()
-    @wsgi.endpoint(f'{api_base}/terminate', methods=http.POST,
-                   require_origin=True, csrf=True)
-    def wsgi_terminate(self, ctx):
-        rc = ctx.json.get('rc', 0)
-        yield from ctx.respond_json({})
-        try:
-            self.returncode = int(rc)
-        except ValueError:
-            self.returncode = 1
+    @wsgi.json_endpoint(f'{api_base}/terminate', authn=False)
+    def wsgi_terminate(self, ctx, req):
+        self.returncode = int(req.get('rc', 0))
         self.server.shutdown()
+        return {}
