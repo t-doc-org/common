@@ -129,9 +129,9 @@ tdoc.draw = async () => {
  data-bs-toggle="tooltip" data-bs-title="Line"></a></li>\
 <li><a class="dropdown-item fa-arrow-right" data-tool="arrow"\
  data-bs-toggle="tooltip" data-bs-title="Arrow"></a></li>\
-<li><a class="dropdown-item fa-square" data-tool="rectangle"\
+<li><a class="dropdown-item fa-square tfar" data-tool="rectangle"\
  data-bs-toggle="tooltip" data-bs-title="Rectangle"></a></li>\
-<li><a class="dropdown-item fa-circle" data-tool="ellipse"\
+<li><a class="dropdown-item fa-circle tfar" data-tool="ellipse"\
  data-bs-toggle="tooltip" data-bs-title="Ellipse"></a></li>\
 </ul>\
 </div>\
@@ -165,11 +165,11 @@ ${ds.marker ? ' checked="checked"' : ''}>\
 
     const toolBtn = qs(toolbar, '.tdoc-tool button');
     for (const el of qsa(toolbar, '.tdoc-tool .dropdown-item')) {
-        const tool = el.dataset.tool, icon = el.classList[1];
-        if (ds.tool === tool) toolBtn.classList.add(icon);
+        const tool = el.dataset.tool, cls = [...el.classList].slice(1);
+        if (ds.tool === tool) toolBtn.classList.add(...cls);
         el.addEventListener('click', () => {
-            toolBtn.classList.remove(toolBtn.classList[1]);
-            toolBtn.classList.add(icon);
+            toolBtn.classList.remove(...[...toolBtn.classList].slice(1, -1));
+            toolBtn.classList.add(...cls);
             setState({tool});
         });
     }
