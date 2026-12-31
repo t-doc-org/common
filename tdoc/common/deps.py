@@ -20,7 +20,7 @@ info = {
     'cffi': {'version_tag': lambda v: f'v{v}'},
     'chartjs': {
         'name': 'chart.js',
-        'version': '4.6.3',
+        'version': '4.6.4',
         'tag': 'latest',
         'version_tag': lambda v: f'v{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/dist',
@@ -87,7 +87,7 @@ info = {
     },
     'drauu': {
         'name': '@drauu/core',
-        'version': '1.0.0',
+        'version': '1.1.0',
         'tag': 'latest',
         'version_tag': lambda v: f'v{v}',
         'cdn': lambda n, v: f'{jsdelivr}/npm/{n}@{v}/dist',
