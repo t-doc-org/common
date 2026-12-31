@@ -449,7 +449,7 @@ Please copy the current editor content, reload the page and merge manually.`);
         const version = cm.collab.getSyncedVersion(state);
         const updates = cm.collab.sendableUpdates(state).slice();
         const lastLocalChange = this.lastLocalChange;
-        let initial_version, doc;
+        let initial_version, users, doc;
         const history = await api.server_stream(
             {path: '/editor/history', timeout: 15000},
             {editor: this.config.id, version},
@@ -458,6 +458,7 @@ Please copy the current editor content, reload the page and merge manually.`);
                 for await (const resp of rpc.resps) {
                     if (doc == null) {
                         initial_version = resp.initial_version ?? 0;
+                        users = resp.users ?? [];
                         doc = resp.initial_text != null ?
                               cm.state.Text.of(resp.initial_text) :
                               this.config.initial;
@@ -465,15 +466,17 @@ Please copy the current editor content, reload the page and merge manually.`);
                     }
                     for (const u of resp.u) {
                         const c = cm.state.ChangeSet.fromJSON(u);
-                        us.push({t: resp.t * 1e3, c, i: c.invert(doc)});
+                        us.push({t: resp.t * 1e3, c, i: c.invert(doc),
+                                 u: users[resp.i]});
                         doc = c.apply(doc);
                     }
                 }
                 return us;
             });
         for (const u of updates) {
-            const c = u.changes;
-            history.push({t: lastLocalChange, c, i: c.invert(doc), p: true});
+            const c = u.changes, user = api.auth.name;
+            history.push({t: lastLocalChange, c, i: c.invert(doc),
+                          u: user, p: true});
             doc = c.apply(doc);
         }
         const wantLen = version + updates.length - initial_version;
@@ -501,29 +504,36 @@ export async function historyView(view, config) {
     const last_version = initial_version + history.length;
     let version = last_version;
     const panel = viewPanel(view => {
-        const description = v => {
-            if (v === 0) return "(initial content)";
-            if (v === initial_version) return "(first available version)";
-            const entry = history[version - 1 - initial_version];
-            const time = core.localIsoDateTime(new Date(entry.t));
-            const pending = entry.p ? ", unsaved" : "";
-            return `(${time}${pending})`;
-        };
         const dom = elmt`\
-<div class="history"><div>\
+<div class="history"><div class="info">\
 <label>Version \
 <input class="tdoc-version-num" type="number" min="${initial_version}"\
-max="${last_version}" value="${version}"> \
-<span class="description">${description(version)}</span></label>\
-<span class="fill"></span>\
+ max="${last_version}" value="${version}"></label>\
+<div class="time fill"></div><div class="user"></div>\
 </div><div>\
 <input class="tdoc-version fill" type="range" min="${initial_version}"\
 max="${last_version}" value="${version}">\
 </div></div>`;
         on(dom).keydown(e => { cm.view.runScopeHandlers(view, e, 'history'); });
+        const time = qs(dom, '.time'), user = qs(dom, '.user');
+        const describe = v => {
+            if (v === 0) {
+                // The initial text is from the same user as the first change.
+                time.textContent = "initial content";
+                user.textContent = history[0]?.u ?? "";
+            } else if (v === initial_version) {
+                time.textContent = "first available version";
+                user.textContent = "";
+            } else {
+                const entry = history[version - 1 - initial_version];
+                time.textContent = `\
+${core.localIsoDateTime(new Date(entry.t))}${entry.p ? ", unsaved" : ""}`;
+                user.textContent = entry.u ?? "";
+            }
+        };
+        describe(version);
         const versionSlider = qs(dom, '.tdoc-version');
         const versionNum = qs(dom, '.tdoc-version-num');
-        const desc = qs(dom, '.description');
         const toVersion = v => {
             if (v instanceof Event) v = +v.target.value;
             if (v < initial_version || v > last_version) return;
@@ -541,7 +551,7 @@ max="${last_version}" value="${version}">\
             }
             if (changes != null) {
                 view.dispatch(view.state.update({changes}));
-                desc.textContent = description(version);
+                describe(version);
                 const fn = config.onVersion;
                 if (fn != null) fn(version, version == last_version);
             }

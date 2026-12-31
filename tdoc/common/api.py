@@ -251,19 +251,21 @@ class Api:
             return {'success': success}
         raise ws.Error(ws.INVALID_ARGUMENT)
 
-    @ws.server_stream('editor/history', require_authn=True, tags='ep:editor')
+    @ws.server_stream('editor/history', require_authn=True,
+                      tags='ep:editor/history')
     async def ws_editor_history(self, ctx, req):
         instance = f'u:{ctx.euid:016x}'
         editor, version = ctx.args(req, 'editor', 'version')
         async with util.in_thread():
             with self.store.read() as db:
-                initial_version, initial_text, updates = db.editors.history(
-                    ctx.origin, editor, instance, version)
+                initial_version, initial_text, updates, users = \
+                    db.editors.history(ctx.origin, editor, instance, version)
         await ctx.send({'initial_version': initial_version,
-                        'initial_text': initial_text})
+                        'initial_text': initial_text, 'users': users})
         last = len(updates) - 1
-        for i, (dt, us) in enumerate(updates):
-            await ctx.send({'t': dt.timestamp(), 'u': us}, final=i == last)
+        for i, (dt, us, ui) in enumerate(updates):
+            await ctx.send({'t': dt.timestamp(), 'u': us, 'i': ui},
+                           final=i == last)
 
     @ws.unary('poll', tags='ep:poll')
     async def ws_poll(self, ctx, req):

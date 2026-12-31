@@ -1261,7 +1261,7 @@ div.cm-editor .cm-panel.message {
     font-size: 80%;
 }
 div.cm-editor .cm-panel.message.text-end:has(> [name=close]) {
-    padding-right: 1.8rem;
+    padding-right: 1.5rem;
 }
 div.cm-editor .cm-panel.success {
     background-color: var(--pst-color-success-bg);
@@ -1285,7 +1285,11 @@ div.cm-editor .cm-panel.history {
 div.cm-editor .cm-panel.history > div {
     display: flex;
     flex-direction: row;
-    column-gap: 0.3rem;
+    column-gap: 1rem;
+}
+div.cm-editor .cm-panel.history > div.info {
+    align-items: baseline;
+    padding-right: 1.5rem;
 }
 div.cm-editor .cm-panel.history > div > .fill {
     flex: 1;

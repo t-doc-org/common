@@ -728,10 +728,12 @@ class Editors(database.ConnNamespace):
                 select id, initial_version, initial_text from editor_instances
                 where (origin, editor, instance) = (?, ?, ?)
             """, (origin, editor, instance), default=(None, None, None))
-            if iid is None: return None, None, []
-            updates, wv = [], None
-            for v, t, us in cur.query("""
-                        select version, time, updates from editor_histories
+            if iid is None: return None, None, [], []
+            updates, users, wv = [], {}, None
+            for v, t, us, user in cur.query("""
+                        select version, time, updates, users.name
+                        from editor_histories
+                        left join users on users.id = user
                         where instance = ?
                             and version > ? and version - count + 1 <= ?
                         order by version
@@ -749,8 +751,10 @@ class Editors(database.ConnNamespace):
                 if v > version:
                     us = us[:version - v]  # Cut exceeding updates from tail
                     v = version
-                updates.append((database.to_datetime(t), us))
-        return initial_version, json.loads(initial_text), updates
+                if (ui := users.get(user)) is None:
+                    ui = users[user] = len(users)
+                updates.append((database.to_datetime(t), us, ui))
+        return initial_version, json.loads(initial_text), updates, list(users)
 
 
 class Waker:
