@@ -110,7 +110,7 @@ class Users(database.ConnNamespace):
 
     def impersonate(self, origin, ruid, euid):
         if euid is None or origin is None: return ruid
-        if not self.has_perm(origin, ruid, 'user:impersonate'): return ruid
+        if not self.has_perm(origin, ruid, 'users:impersonate'): return ruid
         if not self.row("select 1 from users where id = ?", (euid,),
                         default=(False,)):
             return ruid

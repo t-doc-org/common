@@ -532,7 +532,7 @@ class Auth extends EventTarget {
                              `${this.rui.name} (as ${this.name})`;
                 qs(user, '.btn__text-container').replaceChildren(text);
                 imp.classList.toggle('d-none',
-                                     !this.rui.hasPerm('user:impersonate'));
+                                     !this.rui.hasPerm('users:impersonate'));
             });
         });
     }
@@ -718,7 +718,6 @@ ${login.issuer}</td><td class="px-2 text-nowrap">${updated}</td>\
 <td><button type="button" class="btn btn-outline-danger">Remove</button></td>\
 </tr>`);
             const btn = qs(row, 'button');
-            // TODO: Hide button when impersonated
             if (info.logins.length < 2) core.enable(false, btn);
             on(btn).click(async () => {
                 if (!confirm(`\
@@ -749,7 +748,6 @@ The login ${login.name} has been removed successfully.`;
                 rauth.prefix + '*'.repeat(48 - rauth.prefix.length)
                 : "[no password set]";
             pass.classList.toggle('fst-italic', rauth.prefix === null);
-            // TODO: Hide button when impersonated
             repo.classList.remove('d-none');
         }
 

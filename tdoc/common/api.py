@@ -308,7 +308,6 @@ class Api:
             return {'user': f'0x{ctx.ruid:016x}', 'enabled': enabled,
                     'prefix': prefix}
         if req.get('reset'):
-            if ctx.impersonated: raise ws.Error(ws.PERMISSION_DENIED)
             async with util.in_thread():
                 with self.store.write as db:
                     if not db.repo.auth(ctx.ruid)[0]:
@@ -345,7 +344,7 @@ class Api:
         users = []
         async with util.in_thread():
             with self.store.read() as db:
-                ctx.check(self.has_perm(ctx, db, 'user:impersonate',
+                ctx.check(self.has_perm(ctx, db, 'users:impersonate',
                                         uid=ctx.ruid))
                 for uid, name, created in db.users.list():
                     users.append({
@@ -812,7 +811,6 @@ class OidcAuthApi:
 
     @ws.unary('update', require_authn=True, tags='ep:auth/update')
     async def ws_update(self, ctx, req):
-        if ctx.impersonated: raise ws.Error(ws.PERMISSION_DENIED)
         uid = ctx.ruid
         if remove := req.get('remove'):
             iss, sub = ctx.args(remove, 'iss', 'sub')
@@ -868,7 +866,6 @@ class OidcAuthApi:
 
     @ws.unary('login', tags='ep:auth/login')
     async def ws_login(self, ctx, req):
-        token = ctx.token
         redirect_uri = f'{ctx.server_origin}{self.base_path}/redirect'
         issuer, cnonce, href = ctx.args(req, 'issuer', 'cnonce', 'href')
         if (href_origin := http.origin(href)) != ctx.raw_origin:
@@ -899,7 +896,7 @@ class OidcAuthApi:
             challenge = base64.urlsafe_b64encode(hashlib.sha256(
                 verifier.encode('ascii')).digest()).decode('ascii').rstrip('=')
             state.update(issuer=issuer, nonce=nonce, verifier=verifier,
-                         uid=ctx.ruid, token=token)
+                         uid=ctx.ruid, token=ctx.token)
             url = disc['authorization_endpoint']
             query.update(client_id=icfg['client_id'], code_challenge=challenge,
                          code_challenge_method='S256', nonce=nonce,
