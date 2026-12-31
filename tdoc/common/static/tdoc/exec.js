@@ -283,7 +283,7 @@ export class Runner extends EventTarget {
                         const active = this.curViewIs('local');
                         this.menuToggle(lec, 'active', active);
                         this.menuToggle(
-                            lec, 'disabled',
+                            lec, 'hidden',
                             !active && editor.localStoreText(cfg.id) == null);
                     });
                 }
