@@ -162,12 +162,12 @@ class Users(database.ConnNamespace):
             f"Ambiguous user name '{name}': {" ".join(f"#{u}" for u in uids)}")
 
     def list(self, user_re='.*'):
-        # TODO: Fix matching on user ID (dec => hex)
         with self.cursor() as cur:
             return [(uid, name, database.to_datetime(created))
                     for uid, name, created in cur.query("""
                         select id, name, created from users
                         where name regexp :user_re
+                            or format('0x%016x', id) regexp :user_re
                             or cast(id as text) regexp :user_re
                     """, {'user_re': user_re})]
 
@@ -200,6 +200,7 @@ class Users(database.ConnNamespace):
                 left join users on users.id = user
                 where origin = :origin
                     and (users.name regexp :user_re
+                         or format('0x%016x', users.id) regexp :user_re
                          or cast(users.id as text) regexp :user_re)
                     and (:transitive or not transitive)
             """, {'origin': origin, 'user_re': user_re,
@@ -234,6 +235,7 @@ class Tokens(database.ConnNamespace):
                         from user_tokens
                         left join users on users.id = user_tokens.user
                         where (users.name regexp :user_re
+                               or format('0x%016x', users.id) regexp :user_re
                                or cast(users.id as text) regexp :user_re)
                             and (:expired or expires is null or :now < expires)
                     """, {'user_re': user_re, 'expired': expired, 'now': now})]
@@ -338,6 +340,7 @@ class Repo(database.ConnNamespace):
                         from repo_auth
                         left join users on users.id = repo_auth.user
                         where users.name regexp :user_re
+                            or format('0x%016x', users.id) regexp :user_re
                             or cast(users.id as text) regexp :user_re
                     """, {'user_re': user_re})]
 
