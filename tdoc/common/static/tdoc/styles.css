@@ -1353,6 +1353,14 @@ tdoc-exec > div.tdoc-exec-controls:empty {
         display: none;
     }
 }
+tdoc-exec.unsafe > div.tdoc-exec-controls > .tdoc-run {
+    border-color: var(--pst-color-danger);
+    background-color: var(--pst-color-danger-bg);
+}
+tdoc-exec.unsafe > div.tdoc-exec-controls > .tdoc-run:not([disabled]):hover {
+    background-color: color-mix(var(--pst-color-danger-bg),
+                                var(--pst-color-danger) 30%);
+}
 div.literal-block-wrapper > tdoc-exec {
     margin: 0;
 }

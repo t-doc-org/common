@@ -20,6 +20,8 @@ class HtmlRunner extends exec.Runner {
         }
     }
 
+    get safe() { return true; }
+
     async run(run_id) {
         this.out.clear();
         const navbar = elmt`\

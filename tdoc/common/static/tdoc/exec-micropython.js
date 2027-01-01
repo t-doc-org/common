@@ -39,6 +39,8 @@ class MicroPythonRunner extends exec.Runner {
         }
     }
 
+    get safe() { return true; }
+
     inputControl(onSend) {
         const {div} = this.output.lineInput('991', null, input => {
             if (this.inhibitInput) return;

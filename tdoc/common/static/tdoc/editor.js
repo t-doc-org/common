@@ -228,9 +228,11 @@ class LocalStore extends Store {
         this.status('local',
                     "The editor content is saved locally in this browser.");
         queueMicrotask(() => {  // State cannot be changed in constructor
-            const text = this.constructor.get(this.config.id);
+            const config = this.config;
+            const text = this.constructor.get(config.id);
             this.view.dispatch(text != null ? this.setText(text) : {},
                                this.readOnly(false));
+            config.onReady?.();
         });
     }
 
@@ -393,7 +395,8 @@ class CollabStore extends Store {
     editor(req) { return api.unary({path: '/editor'}, req); }
 
     async init() {
-        const {version, text} = await this.editor({init: this.config.id});
+        const config = this.config;
+        const {version, text} = await this.editor({init: config.id});
         const trs = new Transactions(this.view.state);
         // This needs to be a separate transaction, otherwise the change is
         // reported to the collab plugin.
@@ -404,6 +407,7 @@ class CollabStore extends Store {
             })),
         }, this.readOnly(false));
         this.view.dispatch(trs);
+        config.onReady?.();
         return version;
     }
 

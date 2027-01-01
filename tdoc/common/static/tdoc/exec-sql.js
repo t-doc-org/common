@@ -69,6 +69,8 @@ class SqlRunner extends exec.Runner {
         }
     }
 
+    get safe() { return true; }
+
     onReady() {
         if (this.runCtrl) this.runCtrl.disabled = false;
     }

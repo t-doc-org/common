@@ -95,12 +95,32 @@ other users, i.e. they can **view and interact with the site as if they were
 another user**. This is useful e.g. to check on students' progress on a coding
 exercise, and help them when they are blocked.
 
-- To **impersonate a user**, select "<i class="fa-user-secret tfa"></i>
-  Impersonate" in the "User" menu (<i class="fa-user tfa"></i>), select the
-  desired user and click "Impersonate". The "User" menu button changes to
+- To **impersonate a user**, go to <i class="fa-user tfa"></i> /
+  "<i class="fa-user-secret tfa"></i> Impersonate", select the desired user and
+  click "Impersonate". The "User" menu button changes to
   <i class="fa-user-secret tfa"></i> to indicate that impersonation is active.
 
-- To **stop impersonating**, select "<i class="fa-user-secret tfa"></i>
-  Impersonate" and click "Revert to self".
+- To **stop impersonating**, go to <i class="fa-user tfa"></i> /
+  "<i class="fa-user-secret tfa"></i> Impersonate" and click "Revert to self".
 
-Users who have the `users:no-impersonate` permission cannot be impersonated.
+- Impersonation is configured **per browser tab** and persists across navigation
+  and page reloads. Different tabs can impersonate distinct users (or not
+  impersonate) simultaneously.
+
+- Users who have the `users:no-impersonate` permission cannot be impersonated.
+
+```{admonition} Warning
+:class: danger
+Impersonation presents some **risks** that impersonating users needs to be aware
+of.
+
+- **Running {rst:dir}`exec` code blocks** controlled by other users (i.e. via
+  cloud-saved editors) is unsafe for certain runners (notably
+  [`python`](/reference/exec.md#python)). The "Run" button for these blocks is
+  colored red
+  (<button class="tdoc fa-play"
+    style="border-color: var(--pst-color-danger);
+           background-color: var(--pst-color-danger-bg);"></button>).
+
+  **Review the code carefully** before running it.
+```

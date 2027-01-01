@@ -62,12 +62,12 @@ export class ExecElement extends core.TdocElement {
     async onInit() {
         try {
             const cls = await runners[this.getAttribute('runner')];
-            this.runner = new cls(this);
-            await this.runner.init();
+            const runner = this.runner = new cls(this);
+            await runner.init();
             await this._ready();
 
             // Execute immediately if requested.
-            if (this.runner.when.includes('load')) this.runner.doRun();  // BG
+            if (runner.when.includes('load')) runner.doRun(true);  // BG
         } catch (e) {
             console.error(e);
             await core.showAlert(e);
@@ -103,6 +103,17 @@ export class Runner extends EventTarget {
 
     async init() {
         await this.constructor.ready;
+        // Wait for dependencies to be ready.
+        await core.domLoaded;
+        let safe = true;
+        for (const node of walkNodes(this.node)) {
+            safe = safe && node.runner.safe;
+            if (node !== this.node) await node.ready;
+        }
+        // Set the recursive safe status.
+        if (!safe) this.node.classList.add('unsafe');
+        // Wait for the editor text to be loaded from the store (if any).
+        await this.textReady;
         this.onReady();
     }
 
@@ -242,6 +253,7 @@ export class Runner extends EventTarget {
                     this.editorStatus.setAttribute('title', msg);
                 },
             };
+            this.textReady = new Promise(r => { cfg.onReady = r; });
             const ec = this.editorConfig, store = ec.store ?? 'local';
             const localFallback = ec.localFallback ?? true;
             if (store === 'cloud' && api.auth.loggedIn) {
@@ -287,6 +299,7 @@ export class Runner extends EventTarget {
                     });
                 }
             } else if (store === 'cloud' && !localFallback) {
+                delete this.textReady;
                 config.readOnly = true;
                 config.extensions.push(
                     cm.state.Prec.lowest(cm.view.showPanel.of(view => ({
@@ -410,6 +423,12 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
         return ctrl;
     }
 
+    // True iff executing is safe.
+    get safe() {
+        return !api.auth.impersonated || !this.editor
+               || this.editorConfig.store !== 'cloud';
+    }
+
     // Called after init() terminates.
     onReady() {}
 
@@ -437,8 +456,9 @@ You can undo the reset as long as the page hasn't been reloaded.`)) {
     async stop(run_id) {}
 
     // Run the code in the {exec} block.
-    async doRun() {
+    async doRun(load = false) {
         await this.node.ready;
+        if (load && this.node.classList.contains('unsafe')) return;
         while (this.running) await this.doStop();
         const {promise, resolve} = Promise.withResolvers();
         this.running = promise;
