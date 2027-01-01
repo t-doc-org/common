@@ -29,10 +29,10 @@ exec:
 ```
 
 [`pygame-ce`](https://github.com/pygame-community/pygame-ce) can be used in
-[`{exec} python`](../../reference/exec.md#python) blocks by listing it in the
-[`exec.python.packages`](../../reference/exec.md#python) {rst:dir}`metadata`.
-Define the `PYGAME_HIDE_SUPPORT_PROMPT` environment variable to prevent console
-output while importing `pygame`.
+[`{exec} python`](/reference/exec.md#python) blocks by listing it in the
+[`exec.python.packages`](/reference/exec.md#python) {rst:dir}`metadata`. Define
+the `PYGAME_HIDE_SUPPORT_PROMPT` environment variable to prevent console output
+while importing `pygame`.
 
 ```
 exec:
@@ -143,7 +143,7 @@ finally:
 ## Using resource files
 
 The example below demonstrates loading resources from files specified in the
-[`exec.python.files`](../../reference/exec.md#python) {rst:dir}`metadata`. Press
+[`exec.python.files`](/reference/exec.md#python) {rst:dir}`metadata`. Press
 {kbd}`Q` to terminate the program.
 
 ```{exec} python

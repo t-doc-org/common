@@ -13,7 +13,7 @@ scripts:
 
 ## Inline document
 
-The [`{exec} html`](../reference/exec.md#html) directive allows displaying a
+The [`{exec} html`](/reference/exec.md#html) directive allows displaying a
 complete HTML document as an `<iframe>`. The `<iframe>` defaults to a 16/9
 aspect ratio, but its size can be adjusted with
 {rst:dir}`:output-style: <exec:output-style>`.
@@ -98,8 +98,8 @@ throw new Error("Boom!");
 ### Partial content
 
 Browsers are smart enough to render `<iframe>` tags with partial content
-correctly. So an [`{exec} html`](../reference/exec.md#html) block can specify
-just an HTML snippet, and optionally styles (with a `<style>` element):
+correctly. So an [`{exec} html`](/reference/exec.md#html) block can specify just
+an HTML snippet, and optionally styles (with a `<style>` element):
 
 ```{exec} html
 :when: load click

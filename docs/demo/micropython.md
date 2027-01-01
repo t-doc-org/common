@@ -3,7 +3,7 @@
 
 # MicroPython
 
-The [`{exec} micropython`](../reference/exec.md#micropython) directive allows
+The [`{exec} micropython`](/reference/exec.md#micropython) directive allows
 uploading and executing Python code on an embedded system running
 [MicroPython](https://micropython.org).
 

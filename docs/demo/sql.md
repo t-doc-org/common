@@ -3,8 +3,8 @@
 
 # SQL
 
-The [`{exec} sql`](../reference/exec.md#sql) directive allows executing SQL
-in the browser. Each block is executed in a new, empty database.
+The [`{exec} sql`](/reference/exec.md#sql) directive allows executing SQL in the
+browser. Each block is executed in a new, empty database.
 
 ```{exec} sql
 :when: load
@@ -14,7 +14,7 @@ select concat('SQLite ', sqlite_version()) as Database;
 
 ## Database definition
 
-A database can be defined as a named [`{exec} sql`](../reference/exec.md#sql)
+A database can be defined as a named [`{exec} sql`](/reference/exec.md#sql)
 block, to be referenced in the {rst:dir}`:after: <exec:after>` option of other
 blocks.
 
@@ -47,9 +47,9 @@ insert into countries values
 ## Queries
 
 The results of the **first** `select` statement in each
-[`{exec} sql`](../reference/exec.md#sql) block of the
+[`{exec} sql`](/reference/exec.md#sql) block of the
 {rst:dir}`:after: <exec:after>` and {rst:dir}`:then: <exec:then>`
-[sequence](../reference/exec.md#sequencing) are displayed as tables.
+[sequence](/reference/exec.md#sequencing) are displayed as tables.
 
 ```{exec} sql
 :editor:

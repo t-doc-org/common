@@ -482,8 +482,8 @@ The interpreter for the `main` environment runs on the main browser thread.
 Interpreter initialization, as well as blocking Python code, will therefore
 block the main thread and affect rendering, user input, etc. It should be used
 only when really necessary, e.g. for
-[code using Pygame](../demo/python/pygame.md). All other interpreters run in
-their own web worker, and don't block user interactions.
+[code using Pygame](/demo/python/pygame.md). All other interpreters run in their
+own web worker, and don't block user interactions.
 
 Pyodide can be configured via the `exec.python` {rst:dir}`metadata`. This
 enables the following functionality:
