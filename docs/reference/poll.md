@@ -13,7 +13,7 @@ becomes an answer. Both the question and the answers can contain arbitrary
 markup. Answers can optionally be marked as solutions by prefixing them with `:`
 (the prefix is removed).
 
-Polls can be controlled by users having the `polls:control` permission, using
+Polls can be controlled by users who have the `polls:control` permission, using
 the buttons in the toolbar.
 
 - <button class="tdoc fa-play"></button> /

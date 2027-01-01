@@ -127,7 +127,7 @@ tdoc.draw = async () => {
  data-bs-toggle="tooltip" data-bs-title="Pencil"></a></li>\
 <li><a class="dropdown-item fa-pen-ruler" data-tool="line"\
  data-bs-toggle="tooltip" data-bs-title="Line"></a></li>\
-<li><a class="dropdown-item fa-arrow-right" data-tool="arrow"\
+<li><a class="dropdown-item fa-arrow-right-long" data-tool="arrow"\
  data-bs-toggle="tooltip" data-bs-title="Arrow"></a></li>\
 <li><a class="dropdown-item fa-square tfar" data-tool="rectangle"\
  data-bs-toggle="tooltip" data-bs-title="Rectangle"></a></li>\

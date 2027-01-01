@@ -16,7 +16,7 @@
 ## Solutions
 
 This section has several {rst:dir}`solution` blocks that can be controlled
-dynamically. Users having the `solutions:show` permission can click the
+dynamically. Users who have the `solutions:show` permission can click the
 <i class="fa-eye tfa"></i> / <i class="fa-eye-slash tfa"></i> button in the
 navbar to show or hide them.
 

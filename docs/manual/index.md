@@ -11,6 +11,7 @@ subject: "User's manual"
 ```{toctree}
 install
 edit
+use
 development
 faq
 /release-notes

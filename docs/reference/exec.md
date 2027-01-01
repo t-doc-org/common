@@ -225,6 +225,10 @@ The **history of edits** can be viewed by selecting
 (<button class="tdoc fa-bars"></button>), or with the {kbd}`Ctrl+Shift+H`
 keyboard shortcut.
 
+When [impersonating](/manual/use.md#impersonation) another user, the editor is
+initially view-only to prevent accidental changes. It can be made editable by
+selecting "<i class="fa-pen tfa"></i> Edit" in the menu.
+
 For anonymous users, the editor **falls back to
 [local storage](#local-storage)** by default. When logged in, the locally-stored
 editor content can be viewed by selecting "<i class="fa-floppy-disk tfar"></i>
@@ -448,8 +452,8 @@ procedure depends on the target device type.
 
 To enable connecting to a target device, it must first be **paired with the
 browser**. Connect the target via USB, select
-"<i class="fa-plug tfa"></i> Connect" in the "Tools" menu
-(<button class="tdoc fa-screwdriver-wrench"></button>), and select the device
+"<i class="fa-plug tfa"></i> Connect" in the menu
+(<button class="tdoc fa-bars"></button>), and select the device
 in the list. This needs to be done only once; once a device is paired, it will
 be connected automatically when the page loads, unless multiple paired devices
 are available.
@@ -464,8 +468,8 @@ accepts further commands.
 
 To **write a program permanently to a target's flash memory**, select
 "<i class="fa-file-arrow-up tfa"></i> Write to <code>main.py</code>" in the
-"Tools" menu. The program can be removed again with
-"<i class="fa-trash tfa"></i> Remove <code>main.py</code>".
+menu. The program can be removed again with "<i class="fa-trash tfa"></i>
+Remove <code>main.py</code>".
 
 ### Python
 
