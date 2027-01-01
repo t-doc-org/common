@@ -803,7 +803,7 @@ ${prefix} ${label}</button>\
     async showImpersonateModal() {
         let users, message, kind;
         try {
-            users = (await unary({path: '/users/list'}, {})).users;
+            users = (await unary({path: '/users/impersonatable'}, {})).users;
         } catch (e) {
             users = [];
             message = html`<b>Failed to list users:</b> ${e.message}`;

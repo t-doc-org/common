@@ -111,11 +111,26 @@ class Users(database.ConnNamespace):
     def impersonate(self, origin, ruid, euid):
         if euid is None or origin is None: return ruid
         if not self.has_perm(origin, ruid, 'users:impersonate'): return ruid
-        if not self.row("select 1 from users where id = ?", (euid,),
-                        default=(False,)):
-            return ruid
-        # TODO: Allow excluding users from being impersonable
-        return euid
+        found = self.row("""
+            select m.group_ is null from users
+            left join user_memberships as m
+            on (m.origin, m.user) = (?, id)
+                and m.group_ in ('*', 'users:no-impersonate')
+            where id = ?
+        """, (origin, euid), default=(False,))[0]
+        return euid if found else ruid
+
+    def list_impersonatable(self, origin):
+        with self.cursor() as cur:
+            cur.query("""
+                select id, name, created from users
+                left join user_memberships as m
+                on (m.origin, m.user) = (?, id)
+                    and m.group_ in ('*', 'users:no-impersonate')
+                where m.group_ is null
+            """, (origin,))
+            return [(uid, name, database.to_datetime(created))
+                    for uid, name, created in cur]
 
     def name(self, uid):
         return self.row("select name from users where id = ?", (uid,),
@@ -147,6 +162,7 @@ class Users(database.ConnNamespace):
             f"Ambiguous user name '{name}': {" ".join(f"#{u}" for u in uids)}")
 
     def list(self, user_re='.*'):
+        # TODO: Fix matching on user ID (dec => hex)
         with self.cursor() as cur:
             return [(uid, name, database.to_datetime(created))
                     for uid, name, created in cur.query("""

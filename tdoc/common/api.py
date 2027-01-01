@@ -339,18 +339,17 @@ class Api:
         res.update(res['real'])  # TODO(1.5): Remove
         return res
 
-    @ws.unary('users/list', require_authn=True, tags='ep:users/list')
-    async def ws_users_list(self, ctx, req):
-        users = []
+    @ws.unary('users/impersonatable', require_authn=True,
+              tags='ep:users/impersonatable')
+    async def ws_users_impersonatable(self, ctx, req):
         async with util.in_thread():
             with self.store.read() as db:
                 ctx.check(self.has_perm(ctx, db, 'users:impersonate',
                                         uid=ctx.ruid))
-                for uid, name, created in db.users.list():
-                    users.append({
-                        'uid': f'{uid:016x}', 'name': name,
-                        'created': created.timestamp(),
-                    })
+                users = [{'uid': f'{uid:016x}', 'name': name,
+                          'created': created.timestamp()}
+                         for uid, name, created
+                         in db.users.list_impersonatable(ctx.origin)]
         return {'users': users}
 
     # TODO(1.4): Remove
