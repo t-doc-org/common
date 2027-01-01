@@ -3,6 +3,15 @@
 
 # Release notes
 
+(release-1-3)=
+## 1.3 *(2027-01-02)*
+
+- Added [impersonation](/manual/use.md#impersonation) functionality.
+- Added author information to the editor history viewer.
+- Fixed the network errors that could occur when reloading multiple pages
+  against a local server on Windows.
+- [Full changelog](https://github.com/t-doc-org/common/compare/1.2...1.3)
+
 (release-1-2)=
 ## 1.2 *(2026-12-17)*
 
